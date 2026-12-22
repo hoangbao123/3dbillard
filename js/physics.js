@@ -108,6 +108,7 @@
     this.st = new Uint8Array(n); this.vst = new Uint8Array(n);
     this.pk = new Int8Array(n).fill(-1);
     this.railT = new Float64Array(n);
+    this.hold = new Float64Array(n);      // thời gian bi đã đi trước trong _hertz, phải đứng chờ thế giới đuổi kịp
     this.mvl = new Int32Array(n); this.E = new Float64Array(n * 3);     // độ dời dự kiến trong phần bước còn lại
     this._tc = this.time; this._tp = this.time;
   };
@@ -152,6 +153,7 @@
     const o = i * N, S = this.S, p = b.pos, v = b.vel, w = b.w, q = b.q;
     S[o] = p.x; S[o + 1] = p.y; S[o + 2] = p.z; S[o + 3] = v.x; S[o + 4] = v.y; S[o + 5] = v.z;
     S[o + 6] = w.x; S[o + 7] = w.y; S[o + 8] = w.z; S[o + 9] = q.x; S[o + 10] = q.y; S[o + 11] = q.z; S[o + 12] = q.w;
+    this.hold[i] = 0;
     const c = CODE[b.state] === undefined ? REST : CODE[b.state];
     this.pk[i] = b.pocket === null || b.pocket === undefined ? -1 : b.pocket;
     if (c >= POCKETED) { this.st[i] = c; for (let j = 3; j < 9; j++) S[o + j] = 0; return; }
@@ -223,7 +225,7 @@
     this.segs = o.segs; this.holes = o.holes; this.sinT = o.sinT; this.cosT = o.cosT; this.noseD = o.noseD;
     this.events = []; this._quiet = false; this._noQ = false;
     if (this.n !== o.n) { this.time = o._tc; this._alloc(o.n); }
-    this.S.set(o.S); this.st.set(o.st); this.pk.set(o.pk); this.railT.set(o.railT);
+    this.S.set(o.S); this.st.set(o.st); this.pk.set(o.pk); this.railT.set(o.railT); this.hold.set(o.hold);
     this.time = this._tc = this._tp = o._tc;
   };
 
@@ -329,6 +331,7 @@
     }
     if (S[o + VY] > p.vHop) { this.st[i] = AIR; this.railT[i] = 0; } else { S[o + VY] = 0; S[o + PY] = this.R; this._classify(i); }
   };
+  P._find = function (id) { return (this._src || this)._index(id); };
   P._id = function (i) { return (this._src || this).balls[i].id; };
 
   // ---------- bi - bi ----------
@@ -400,38 +403,48 @@
   };
   // Tích phân thời gian lực Hertz + giảm chấn (Tsuji 1992) qua khoảng chạm thật (~0.25-1 ms). Các tiếp xúc chồng
   // thời gian lên nhau như ngoài đời nên xung lan qua cụm bi đúng: con lắc Newton, bi dính, và phá bi.
-  const HX = new Float64Array(64 * 3), HV = new Float64Array(64 * 6), F = new Float64Array(64 * 6);
-  const KI = new Int32Array(1024), KJ = new Int32Array(1024), KV = new Float64Array(1024), KO = new Int32Array(1024);
+  // Kết thúc ngay khi không còn cặp nào nén. Thời gian đã tiêu ghi vào hold[]: bi trong cụm đứng chờ đúng chừng đó, nên độ dời luôn là v*t thật.
+  // Băng cũng là một tiếp xúc trong cụm: cao su mềm hơn bi nhiều (chạm ~6 ms so với 0.25 ms) nên trong lúc bi còn bị bi khác nén
+  // nó chỉ lún vào băng (tối đa JAM), vừa hết nén thì nhận trọn xung băng Mathavan.
+  const HX = new Float64Array(64 * 3), HV = new Float64Array(64 * 6), HP = new Float64Array(64 * 3), HS = new Uint8Array(64), SQ = new Uint8Array(64), JAM = 0.0012, F = new Float64Array(64 * 6);
+  const KD = new Float64Array(1024), KI = new Int32Array(1024), KJ = new Int32Array(1024), KV = new Float64Array(1024), KO = new Int32Array(1024);
   P._hertz = function (i0, j0) {
     const S = this.S, R = this.R, p = this.params, m = this.m;
     const v0 = this._pairVn(i0, j0), D = 2 * R; let n = this._gather(i0, j0);
     const le = Math.log(p.eBall), alpha = Math.sqrt(5) * -le / sqrt(le * le + Math.PI * Math.PI);
     const K = p.hertzK, C = alpha * sqrt(0.5 * m * K), I = 0.4 * m * R * R;
-    let nc = 0, no = 0, nb = 0;
+    let nc = 0, no = 0, nb = 0, time = 0;
+    const t0 = this._now, ev = this.events, onRail = this._onRail, xl = this.table.a - this.noseD, zl = this.table.b - this.noseD; let rails = [];
+    this._onRail = null;
     for (let pass = 0; ; pass++) { // chạy lại khi bi trong cụm lấn sang bi ngoài cụm: bi đó cũng phải tham gia
-    nc = no = 0;
-    for (let a = 0; a < nb; a++) { const o = CL[a] * N; for (let j = 0; j < 6; j++) S[o + VX + j] = HV[a * 6 + j]; }
-    for (let a = nb; a < n; a++) { const o = CL[a] * N; for (let j = 0; j < 6; j++) HV[a * 6 + j] = S[o + VX + j]; }
+    nc = no = 0; time = 0; this.events = rails = [];
+    for (let a = 0; a < nb; a++) { const o = CL[a] * N; for (let j = 0; j < 6; j++) S[o + VX + j] = HV[a * 6 + j]; for (let j = 0; j < 3; j++) S[o + j] = HP[a * 3 + j]; this.st[CL[a]] = HS[a]; }
+    for (let a = nb; a < n; a++) { const o = CL[a] * N; for (let j = 0; j < 6; j++) HV[a * 6 + j] = S[o + VX + j]; for (let j = 0; j < 3; j++) HP[a * 3 + j] = S[o + j]; HS[a] = this.st[CL[a]]; }
     nb = n;
     for (let a = 0; a < n; a++) { const o = CL[a] * N; HX[a * 3] = S[o]; HX[a * 3 + 1] = S[o + 1]; HX[a * 3 + 2] = S[o + 2]; }
     for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
       const dx = HX[a * 3] - HX[b * 3], dy = HX[a * 3 + 1] - HX[b * 3 + 1], dz = HX[a * 3 + 2] - HX[b * 3 + 2];
-      if (dx * dx + dy * dy + dz * dz < (D + 0.004) ** 2) { KI[nc] = a; KJ[nc] = b; KV[nc] = -1; nc++; }
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < (D + 0.02) ** 2) {
+        // độ dài nghỉ: cặp đã lỡ chồng nhau thì tính nén từ khoảng cách hiện tại, không để lò xo sinh năng lượng
+        KI[nc] = a; KJ[nc] = b; KV[nc] = -1; KD[nc] = sqrt(d2) < D + 2.5 * TOUCH ? sqrt(d2) : D; nc++;
+      }
     }
-    const dt = 6e-6 * Math.pow(max(v0, 0.02), -0.2), steps = 700;
+    const dt = 6e-6 * Math.pow(max(v0, 0.02), -0.2), steps = 900;
     for (let s = 0; s < steps; s++) {
-      F.fill(0, 0, n * 6);
+      F.fill(0, 0, n * 6); SQ.fill(0, 0, n);
       let active = false;
       for (let c = 0; c < nc; c++) {
         const a = KI[c], b = KJ[c], A = a * 3, Bk = b * 3;
         let nx = HX[Bk] - HX[A], ny = HX[Bk + 1] - HX[A + 1], nz = HX[Bk + 2] - HX[A + 2];
         const d2 = nx * nx + ny * ny + nz * nz;
-        if (d2 > (D + 1e-4) * (D + 1e-4)) continue;
-        const d = sqrt(d2), del = D - d; nx /= d; ny /= d; nz /= d;
+        if (d2 >= KD[c] * KD[c] && s > 0) continue;
+        const d = sqrt(d2), del = KD[c] - d; nx /= d; ny /= d; nz /= d;
         const o = CL[a] * N, q = CL[b] * N;
         const gx = S[o + VX] - S[q + VX], gy = S[o + VY] - S[q + VY], gz = S[o + VZ] - S[q + VZ], vn = gx * nx + gy * ny + gz * nz;
-        if (del <= 0) { if (vn > 0.02) active = true; continue; }
-        if (vn > 0 || del > 1e-6) active = true;
+        if (del <= 0) { if (c === 0 && s === 0) active = true; continue; }
+        if (vn > 1e-4 || del > 1e-7) active = true; // bỏ qua cặp chỉ "nén" cỡ sai số máy
+        SQ[a] = SQ[b] = 1;
         const r = sqrt(del), f = K * del * r + C * sqrt(r) * vn;
         if (KV[c] < 0) { KV[c] = max(vn, 0); KO[no++] = c; } else if (vn > KV[c]) KV[c] = vn;
         if (f <= 0) continue;
@@ -447,7 +460,23 @@
         }
         F[a * 6] -= fx; F[a * 6 + 1] -= fy; F[a * 6 + 2] -= fz; F[b * 6] += fx; F[b * 6 + 1] += fy; F[b * 6 + 2] += fz;
       }
+      // băng: bi đang tựa mũi băng và còn đi vào
+      for (let a = 0; a < n; a++) {
+        const A = a * 3, x = HX[A], z = HX[A + 2];
+        if (abs(x) < xl && abs(z) < zl) continue;
+        const i = CL[a], o = i * N;
+        if (this.st[i] >= AIR && this._hole(x, z) || !this._nose(x, HX[A + 1], z)) continue;
+        if (S[o + VX] * NS.x + S[o + VZ] * NS.z > -1e-6 || (SQ[a] && NS.pen < JAM)) continue;
+        const nx = NS.x, nz = NS.z;
+        S[o] = x; S[o + 1] = HX[A + 1]; S[o + 2] = z;
+        this._now = t0 + time;
+        const s0 = this.st[i];
+        this._cushion(i, nx, nz, NS.seg, NS.jaw);
+        if (s0 >= AIR) this.st[i] = s0;
+        HX[A + 1] = S[o + 1];
+      }
       if (!active) break;
+      time += dt;
       const km = dt / m, ki = dt / I;
       for (let a = 0; a < n; a++) {
         const o = CL[a] * N, A = a * 3, f = a * 6;
@@ -457,7 +486,7 @@
       }
     }
     if (pass > 12) break;
-    for (let k = 0; k < this.n; k++) {
+    if (this.n > n) for (let k = 0; k < this.n; k++) {
       if (IN[k] || this.st[k] >= POCKETED) continue;
       const q = k * N;
       for (let a = 0; a < nb; a++) {
@@ -467,11 +496,22 @@
     }
     if (n === nb) break;
     }
+    this.events = ev; this._onRail = onRail; this._now = t0;
+    // chốt an toàn: sai số tích phân không được phép làm tăng động năng
+    let e0 = 0, e1 = 0; const kw = 0.4 * R * R;
+    for (let a = 0; a < n; a++) {
+      const o = CL[a] * N, h = a * 6;
+      e0 += HV[h] ** 2 + HV[h + 1] ** 2 + HV[h + 2] ** 2 + kw * (HV[h + 3] ** 2 + HV[h + 4] ** 2 + HV[h + 5] ** 2);
+      e1 += S[o + VX] ** 2 + S[o + VY] ** 2 + S[o + VZ] ** 2 + kw * (S[o + WX] ** 2 + S[o + WY] ** 2 + S[o + WZ] ** 2);
+    }
+    if (e1 > e0) { const k = sqrt(e0 / e1); for (let a = 0; a < n; a++) { const o = CL[a] * N; for (let j = VX; j <= WZ; j++) S[o + j] *= k; } }
+    for (let a = 0; a < n; a++) { const o = CL[a] * N; S[o] = HP[a * 3]; S[o + 1] = HP[a * 3 + 1]; S[o + 2] = HP[a * 3 + 2]; }
     for (let k = 0; k < no; k++) { const c = KO[k]; if (KV[c] > 1e-3 || k === 0) this._emitBall(CL[KI[c]], CL[KJ[c]], KV[c]); }
+    for (const e of rails) { if (e.type === 'cushion' && onRail) onRail(this._find(e.ball)); this._emit(e); }
     // Nhận cả vị trí cuối: trong ~1 ms chạm, bi đã xê dịch vài mm và hướng nối tâm đã xoay. Trả về chỗ cũ thì các cặp
     // còn "tiếp cận" theo hình học cũ sẽ va lại hàng chục lần.
     for (let a = 0; a < n; a++) { const o = CL[a] * N; S[o] = HX[a * 3]; S[o + 2] = HX[a * 3 + 2]; if (this.st[CL[a]] >= AIR) S[o + 1] = HX[a * 3 + 1]; }
-    for (let a = 0; a < n; a++) { const i = CL[a], o = i * N; if (this.st[i] !== REST || S[o + VX] !== 0 || S[o + VZ] !== 0 || S[o + VY] !== 0) this._settle(i); }
+    for (let a = 0; a < n; a++) { const i = CL[a], o = i * N; if (this.st[i] !== REST || S[o + VX] !== 0 || S[o + VZ] !== 0 || S[o + VY] !== 0) { this._settle(i); this.hold[i] += time; } }
   };
 
   // ---------- băng: Mathavan 2010 ----------
@@ -557,6 +597,26 @@
     }
     return 0;
   };
+  // Bi tâm (x,y,z) có chạm/lún mũi băng không? Kết quả trong NS: pháp tuyến ngang (về phía bi), độ lún ngang, đoạn băng.
+  const NS = { x: 0, z: 0, pen: 0, seg: null, jaw: false };
+  P._nose = function (x, y, z) {
+    const R = this.R, hh = this.table.noseH - y;
+    if (abs(hh) >= R) return false;
+    const dh = sqrt(R * R - hh * hh);
+    let best = dh, hit = false;
+    for (const s of this.segs) {
+      if (x < s.loX || x > s.hiX || z < s.loZ || z > s.hiZ) continue;
+      let u = (x - s.x1) * s.tx + (z - s.z1) * s.tz; const end = u <= 0 || u >= s.len;
+      u = u < 0 ? 0 : u > s.len ? s.len : u;
+      const cx = x - (s.x1 + s.tx * u), cz = z - (s.z1 + s.tz * u), d = sqrt(cx * cx + cz * cz), side = cx * s.nx + cz * s.nz;
+      if (d < best && side > (end ? -0.004 : -0.012)) {
+        best = d; hit = true; NS.seg = s; NS.jaw = s.kind === 'jaw' || end;
+        if (side > 0 && d > 1e-6) { NS.x = cx / d; NS.z = cz / d; } else { NS.x = s.nx; NS.z = s.nz; }
+      }
+    }
+    NS.pen = dh - best;
+    return hit;
+  };
   P._fly = function (i, dt) {
     const o = i * N, S = this.S, R = this.R, p = this.params, t = this.table;
     let left = dt;
@@ -635,24 +695,13 @@
       // 3) mũi băng
       const y = S[o + PY], hh = t.noseH - y;
       if (abs(hh) < R && (abs(x) > t.a - R || abs(z) > t.b - R)) {
-        const dh = sqrt(R * R - hh * hh);
-        let best = dh, bs = null, bx = 0, bz = 0, bj = false;
-        for (const s of this.segs) {
-          if (x < s.loX || x > s.hiX || z < s.loZ || z > s.hiZ) continue;
-          let u = (S[o] - s.x1) * s.tx + (S[o + 2] - s.z1) * s.tz; const end = u <= 0 || u >= s.len;
-          u = u < 0 ? 0 : u > s.len ? s.len : u;
-          const cx = S[o] - (s.x1 + s.tx * u), cz = S[o + 2] - (s.z1 + s.tz * u), d = sqrt(cx * cx + cz * cz);
-          if (d < best && cx * s.nx + cz * s.nz > (end ? -0.004 : -0.012)) {
-            best = d; bs = s; bj = s.kind === 'jaw' || end;
-            if (cx * s.nx + cz * s.nz > 0 && d > 1e-6) { bx = cx / d; bz = cz / d; } else { bx = s.nx; bz = s.nz; }
-          }
-        }
-        if (bs) {
+        if (this._nose(S[o], y, S[o + 2])) {
           this._now = T;
           const s0 = this.st[i];
-          this._cushion(i, bx, bz, bs, bj);
+          const bx = NS.x, bz = NS.z, pen = NS.pen;
+          this._cushion(i, bx, bz, NS.seg, NS.jaw);
           this.st[i] = s0;
-          S[o] += bx * (dh - best); S[o + 2] += bz * (dh - best);
+          S[o] += bx * pen; S[o + 2] += bz * pen;
           this._now = T - (dt - left);
         }
       }
@@ -661,24 +710,29 @@
 
   // ---------- vòng lặp lõi ----------
   P._coreStep = function () {
-    const { S, st, E, n, segs, holes, table, mvl } = this, R = this.R, D2 = 4 * R * R;
+    const { S, st, E, n, segs, holes, table, mvl, hold } = this, R = this.R, D2 = 4 * R * R;
     let air = false;
     for (let i = 0; i < n; i++) if (st[i] === AIR || st[i] === FALL) { air = true; break; }
     const h = air ? H / 2 : H, t0 = this._tc;
     let rem = h;
     const xl = table.a - 0.045, zl = table.b - 0.045, nd = this.noseD;
     for (let iter = 0; ; iter++) {
-      let tb = rem, kind = 0, ci = 0, cj = 0, cseg = null, cnx = 0, cnz = 0, cjaw = false;
+      // bi vừa ra khỏi cụm còn nợ thời gian: chia bước tại lúc hết nợ để quét vẫn chính xác
+      let lim = rem;
+      for (let i = 0; i < n; i++) if (hold[i] > 0) { if (hold[i] < 1e-12 || st[i] === REST || st[i] >= POCKETED) hold[i] = 0; else if (hold[i] < lim) lim = hold[i]; }
+      let tb = lim, kind = 0, ci = 0, cj = 0, cseg = null, cnx = 0, cnz = 0, cjaw = false;
       let nm = 0;
       for (let i = 0; i < n; i++) {
         const s = st[i];
-        if (s === REST || s === SPIN) { const e = i * 3; E[e] = E[e + 1] = E[e + 2] = 0; } else if (s < POCKETED) { this._look(i, rem); mvl[nm++] = i; }
+        if (s === REST || s === SPIN) { const e = i * 3; E[e] = E[e + 1] = E[e + 2] = 0; } else if (s < POCKETED) { if (hold[i] > 0) { const e = i * 3; E[e] = E[e + 1] = E[e + 2] = 0; } else this._look(i, lim); mvl[nm++] = i; }
       }
-      if (iter < 600) for (let k0 = 0; k0 < nm; k0++) {
+      if (iter >= 1500) break; // không bao giờ cho bi chạy mà không quét va chạm: thà bỏ phần bước còn lại
+      for (let k0 = 0; k0 < nm; k0++) {
         const i = mvl[k0], s = st[i];
         const o = i * N, e = i * 3, x = S[o], y = S[o + 1], z = S[o + 2], ex = E[e], ey = E[e + 1], ez = E[e + 2];
         // bi - bi
         for (let j = 0; j < n; j++) {
+          if (iter >= 600) break; // cụm kẹt: chỉ còn giữ bi trong băng và lỗ
           const f = j * 3, b = j * N, dx = S[b] - x, rx = E[f] - ex;
           const reach = 2 * R + abs(rx); if (dx > reach || dx < -reach) continue;
           const dz = S[b + 2] - z, rz = E[f + 2] - ez;
@@ -692,7 +746,7 @@
           if (C2 < 4 * R * TOUCH) { if (this._pairVn(i, j) > 1e-7) { tb = 0; kind = 1; ci = i; cj = j; } continue; }
           const A2 = rx * rx + ry * ry + rz * rz, disc = B2 * B2 - A2 * C2;
           if (disc <= 0) continue;
-          const t = C2 / (-B2 + sqrt(disc)) * rem;
+          const t = C2 / (-B2 + sqrt(disc)) * lim;
           if (t < tb) { tb = t; kind = 1; ci = i; cj = j; }
         }
         if (s >= AIR) continue;
@@ -706,7 +760,7 @@
           if (B2 >= 0) continue;
           const A2 = ex * ex + ez * ez, disc = B2 * B2 - A2 * C2;
           if (disc <= 0) continue;
-          const t = C2 / (-B2 + sqrt(disc)) * rem + 1e-9;
+          const t = C2 / (-B2 + sqrt(disc)) * lim + 1e-9;
           if (t < tb) { tb = t; kind = 3; ci = i; }
         }
         // băng
@@ -718,10 +772,10 @@
           const d0 = px * g.nx + pz * g.nz;
           if (vn < 0 && d0 > 0) {
             let t = (d0 - nd) / -vn; if (t < 0) t = 0;
-            if (t * rem < tb) {
+            if (t * lim < tb) {
               const u = (px + ex * t) * g.tx + (pz + ez * t) * g.tz;
               if (u >= 0 && u <= g.len && !(t * vn * -1 < TOUCH && S[o + VX] * g.nx + S[o + VZ] * g.nz > -1e-7)) {
-                tb = t * rem; kind = 2; ci = i; cseg = g; cnx = g.nx; cnz = g.nz; cjaw = g.kind === 'jaw'; continue;
+                tb = t * lim; kind = 2; ci = i; cseg = g; cnx = g.nx; cnz = g.nz; cjaw = g.kind === 'jaw'; continue;
               }
             }
           }
@@ -731,9 +785,9 @@
             const C2 = cx * cx + cz * cz - nd * nd, A2 = ex * ex + ez * ez;
             let t;
             if (C2 < 2 * nd * TOUCH) { if (S[o + VX] * cx + S[o + VZ] * cz > -1e-7 * nd) continue; t = 0; }
-            else { const disc = B2 * B2 - A2 * C2; if (disc <= 0) continue; t = C2 / (-B2 + sqrt(disc)) * rem; }
+            else { const disc = B2 * B2 - A2 * C2; if (disc <= 0) continue; t = C2 / (-B2 + sqrt(disc)) * lim; }
             if (t < tb) {
-              const qx = cx + ex * t / rem, qz = cz + ez * t / rem, l = sqrt(qx * qx + qz * qz);
+              const qx = cx + ex * t / lim, qz = cz + ez * t / lim, l = sqrt(qx * qx + qz * qz);
               // chỉ nhận khi điểm gần nhất đúng là đầu đoạn (nằm ngoài khoảng của đoạn)
               const u = qx * g.tx + qz * g.tz; if (q ? u < -1e-9 : u > 1e-9) continue;
               tb = t; kind = 2; ci = i; cseg = g; cnx = qx / l; cnz = qz / l; cjaw = true;
@@ -745,11 +799,12 @@
       if (tb > 0) for (let i = 0; i < n; i++) {
         const s = st[i];
         if (s === REST || s >= POCKETED) continue;
+        if (hold[i] > 0) { hold[i] -= tb; continue; }
         if (s >= AIR) this._fly(i, tb); else this._roll(i, tb);
       }
       rem -= tb;
       this._now = t0 + (h - rem);
-      if (kind === 0) break;
+      if (kind === 0) { if (rem > 1e-15) continue; break; }
       if (kind === 1) this._ballBall(ci, cj);
       else if (kind === 2) {
         const o = ci * N;
@@ -758,6 +813,16 @@
         if (cnx === cseg.nx && cnz === cseg.nz && d < nd) { S[o] += cnx * (nd - d + 1e-9); S[o + 2] += cnz * (nd - d + 1e-9); }
         this._cushion(ci, cnx, cnz, cseg, cjaw);
       } else { st[ci] = FALL; }
+    }
+    // chốt an toàn cuối: bi trên nỉ mà ở ngoài lòng bàn, hoặc bi bay quá xa / hỏng số, coi như văng
+    for (let i = 0; i < n; i++) {
+      const s = st[i], o = i * N; if (s >= POCKETED) continue;
+      const ax = abs(S[o]), az = abs(S[o + 2]), m = s >= AIR ? 6 : 0.09;
+      if (!(ax < table.a + m && az < table.b + m && S[o + 1] < 20)) {
+        st[i] = OFF; hold[i] = 0; this._now = t0 + h; this._emit({ t: this._now, type: 'off', ball: this._id(i) });
+        if (!(ax + az < 1e3)) { S[o] = table.a + 1; S[o + 1] = R; S[o + 2] = table.b + 1; }
+        for (let j = VX; j <= WZ; j++) S[o + j] = 0;
+      }
     }
     this._tc = t0 + h;
   };
@@ -851,8 +916,8 @@
     // Bi bị ép xuống đá. Cơ thấp: nỉ nuốt gần hết cú nảy; ~20-60 độ: nảy thật (jump); gần thẳng đứng: đầu cơ giữ bi (massé).
     // Cơ nặng còn chạy tới sau va chạm (V' = V - m vb/M: 540 g còn ~57%, 250 g chỉ ~25%) nên đè/chạm đúp bi sớm hơn nhiều:
     // cơ 540 g bắt đầu bị giữ từ ~28 độ, cơ nhảy 250 g tới ~54 độ.
-    const hold = 0.49 + 0.46 * smooth(0.54 - M, 0.04, 0.27);
-    const eb = miscue ? 0.4 : p.eBed * (0.2 + 0.8 * smooth(el, 0.10, 0.40)) * (1 - 0.92 * smooth(el, hold, hold + 0.55));
+    const light = smooth(0.54 - M, 0.04, 0.27), hold = 0.35 + 0.6 * light;
+    const eb = miscue ? 0.4 : p.eBed * (0.2 + 0.8 * smooth(el, 0.10, 0.40)) * (1 - 0.92 * smooth(el, hold, hold + 0.7 - 0.15 * light)) * (1 + 0.25 * light);
     // Khi cơ gần thẳng đứng, đầu cơ kẹp bi vào nỉ trong ~1 ms: nếu cho ma sát Coulomb đủ thì xung này nuốt 2/3 xoáy ngay lập tức
     // và massé gần như chạy thẳng, trái với thực tế; giảm theo độ nâng (hệ số hiệu chỉnh, không đổi hướng cuối theo Coriolis).
     this._settle(i, eb, 1 - 0.7 * smooth(el, 0.7, 1.1));

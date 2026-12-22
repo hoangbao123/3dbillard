@@ -110,7 +110,7 @@ head('6. Massé, swerve, jump');
   const jump = (cue, el, V, dist) => { const w = mk([{ id: 0, x: -.6, z: 0 }, { id: 1, x: -.6 + dist, z: 0 }]); w.strike({ dir: 0, elev: el / DEG, speed: V, a: 0, b: 0, cue }); const e = w.simulate(.8); return !e.some(q => q.type === 'ball') && w.getBall(0).pos.x > -.57 + dist; };
   const minV = (cue, el, dist) => { for (let V = 1; V <= 9; V += .1) if (jump(cue, el, V, dist)) return V; return 99; };
   near('cơ nhảy 40 độ qua bi chắn cách 0.3 m: lực tối thiểu (m/s)', minV(JC, 40, .3), 2, 4);
-  for (const [el, d] of [[40, .3], [45, .3], [55, .3], [45, .15]]) { const j = minV(JC, el, d), n = minV(PC, el, d); ok(`cơ nhảy dễ hơn cơ 540 g (${el} độ, ${d} m)`, j < n, j.toFixed(1) + ' / ' + (n > 9 ? 'không qua' : n.toFixed(1))); }
+  for (const [el, d] of [[30, .3], [35, .3], [40, .3], [45, .3], [50, .3], [55, .3], [45, .2]]) { const j = minV(JC, el, d), n = minV(PC, el, d); ok(`cơ nhảy dễ hơn cơ 540 g ít nhất 15% (${el} độ, ${d} m)`, j < .85 * n, j.toFixed(1) + ' / ' + (n > 9 ? 'không qua' : n.toFixed(1))); }
   ok('cơ thường vẫn nhảy được khi nâng vừa', minV(PC, 35, .3) < 5, minV(PC, 35, .3).toFixed(1));
   w = mk([{ id: 0, x: -.5, z: 0 }, { id: 1, x: -.2, z: 0 }]); w.strike({ dir: 0, elev: 4 / DEG, speed: 3.2, a: 0, b: 0 }); run(w, .3); ok('cơ thấp thì chạm', w.drainEvents().some(e => e.type === 'ball'));
 }
@@ -183,6 +183,28 @@ head('9b. Hồi quy: văng bàn, bi dính băng, cụm');
   ok('canPlace khớp chỗ bi chạm băng thật', w.canPlace(1, .4, T.b - nd) && w.canPlace(1, T.a - nd, .2) && !w.canPlace(1, .4, T.b - nd + 1e-5));
   w = mk([{ id: 0, x: .4, z: T.b - nd }]); w.strike({ dir: 0, elev: .05, speed: 1, a: 0, b: 0 }); w.simulate(.3); ok('bi dính băng chạy dọc băng không bị đẩy ra', Math.abs(w.getBall(0).pos.z - (T.b - nd)) < 2e-4, ((w.getBall(0).pos.z - T.b + nd) * 1e6).toFixed(1) + ' um');
   let t = 0; const q = mk(rack(15, 2)), f = q.getBall(1).pos, c = q.getBall(0).pos, d0 = Math.atan2(f.z - c.z, f.x - c.x); for (let i = 0; i < 80; i++) { const s = process.hrtime.bigint(); q.predict({ dir: d0 + (i % 40 - 20) * .001, elev: .05, speed: 8, a: 0, b: 0 }); if (i >= 20) t += Number(process.hrtime.bigint() - s) / 1e6 / 60; } near('predict vào cụm 15 bi TB (ms)', t, 0, 4);
+}
+
+head('9c. Hồi quy: cụm bi sát băng (xuyên băng, nổ năng lượng, treo)');
+{
+  // động + thế năng tại lõi, xét sau từng bước lõi (không qua nội suy hình)
+  const en = w => { let e = 0; const S = w.S; for (let i = 0; i < w.n; i++) if (w.st[i] < 6) { const o = i * 13; e += .5 * w.m * (S[o + 3] ** 2 + S[o + 4] ** 2 + S[o + 5] ** 2) + .2 * w.m * R * R * (S[o + 6] ** 2 + S[o + 7] ** 2 + S[o + 8] ** 2) + w.m * 9.81 * (S[o + 1] + .3); } return e; };
+  const r = rng(9), nd = mk([]).noseD, X = T.a - nd, Z = T.b - nd; let gain = 0, out = 0, hang = 0, fast = 0, far = 0, ov = 0, n = 0, mis = 0;
+  for (let k = 0; k < 1500; k++) {
+    const gap = [0, 5e-5, 2e-4][k % 3], dz = [0, .01, .05][(k / 3 | 0) % 3], corner = k % 7 === 0, L = [{ id: 0, x: corner ? X - .15 * r() : -.9 + 1.8 * r(), z: Z - dz * r() - (corner ? .1 : 0) }], m = 2 + Math.floor(r() * 5);
+    for (let t = 0; L.length <= m && t < 300; t++) { const p = L[Math.floor(r() * L.length)], c = r() * 6.283, g = 2 * R + gap * r() + 1e-12, wall = r() < .25, x = p.x + g * Math.cos(c), z = wall ? Z : p.z + g * Math.sin(c); if (Math.abs(x) > X || Math.abs(z) > Z || T.pockets.some(q => Math.hypot(q.x - x, q.z - z) < q.r) || L.some(q => Math.hypot(q.x - x, q.z - z) < 2 * R)) continue; L.push({ id: L.length, x, z }); }
+    if (T.pockets.some(q => Math.hypot(q.x - L[0].x, q.z - L[0].z) < q.r)) continue;
+    n++; const w = mk(L), sh = { dir: r() * 6.283, elev: .03 + r() * .06, speed: k % 2 ? .3 + 3 * r() : 3 + 8 * r(), a: (r() - .5) * .7, b: (r() - .5) * .7, seed: k };
+    w.strike(sh); const v0 = Math.sqrt(2 * en(w) / w.m), w2 = k % 25 ? null : w.clone(); let p = en(w); const P = w.S.slice(); let H0 = w.hold.slice(), t0 = w._tc;
+    w.simulate(40, { until: w => { const e = en(w); gain = Math.max(gain, e - p); p = e;
+      for (let i = 0; i < w.n; i++) { const o = i * 13, S = w.S, v = Math.hypot(S[o + 3], S[o + 5]); if (v > v0 + 1e-6) fast++; const d = Math.hypot(S[o] - P[o], S[o + 2] - P[o + 2]); if (w.st[i] < 4 && d > v0 * (w._tc - t0 + w.hold[i]) + .003) far++; if (w.st[i] < 4 && Math.abs(S[o]) < X - .15 && Math.abs(S[o]) > .12 && Math.abs(S[o + 2]) > Z + .004) out++; }
+      P.set(w.S); t0 = w._tc; } });
+    if (w.isMoving()) hang++; ov = Math.max(ov, overlap(w));
+    for (const b of w.balls) if (b.state === 'rest' && (Math.abs(b.pos.x) > T.a + .03 || Math.abs(b.pos.z) > T.b + .03)) out++;
+    if (w2) { while (w2.isMoving()) w2.step(1 / 60); if (w2.balls.some((b, i) => b.pos.x !== w.balls[i].pos.x || b.state !== w.balls[i].state)) mis++; }
+  }
+  ok('không nổ năng lượng (J)', gain < 5e-3 && fast === 0, n + ' cú, tăng tối đa ' + gain.toExponential(1)); ok('không xuyên băng', out === 0, out); ok('không treo', hang === 0, hang);
+  ok('độ dời không vượt v x thời gian', far === 0, far); ok('không chồng bi sau cụm (m)', ov < 2e-5, ov.toExponential(1)); ok('step = simulate', mis === 0, mis);
 }
 
 head('10. Tất định, step = simulate, clone');

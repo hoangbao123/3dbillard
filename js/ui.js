@@ -55,6 +55,13 @@
     return s[0].toUpperCase() + s.slice(1);
   };
 
+  // Xoáy này làm bi cái chạy ra sao, nói bằng lời thường
+  UI.spinMean = (a, b, elev) => {
+    if (elev > 0.42) return Math.abs(a) > 0.12 ? 'bi cái đi vòng cung' : 'bi cái nảy lên';
+    const v = b > 0.07 ? 'bi cái chạy tới' : b < -0.07 ? 'bi cái lùi lại' : '', h = Math.abs(a) > 0.07 ? 'bi cái bật lệch khi chạm băng' : '';
+    return v && h ? v + ', bật lệch ở băng' : v || h || 'kéo chấm xanh để thêm xoáy';
+  };
+
   // ---------- khởi tạo ----------
   const seg = (k, opts, val) => `<div class="seg" role="radiogroup" data-k="${k}">${opts.map(o => `<button type="button" role="radio" data-v="${esc(o[0])}" aria-checked="${String(o[0]) === String(val)}">${esc(o[1])}</button>`).join('')}</div>`;
   const fld = (label, ctl, note, id) => `<div class="fld">${id ? `<label for="${id}">${label}</label>` : `<span class="lb">${label}</span>`}<div>${ctl}</div>${note ? `<p class="note">${note}</p>` : ''}</div>`;
@@ -94,6 +101,7 @@
   }
 
   const ONOFF = [['1', 'Bật'], ['0', 'Tắt']];
+  const RAILS = [['slow', 'Chậm'], ['std', 'Chuẩn'], ['live', 'Nảy']], CLOTH = [['fast', 'Nhanh'], ['medium', 'Vừa'], ['slow', 'Chậm']];
   const ASSIST = [['full', 'Đầy đủ'], ['short', 'Ngắn'], ['none', 'Tắt']];
   UI.quick = function (q) {
     const lv = B.AI.LEVELS.map(l => [l.id, l.name]), T = B.Table;
@@ -105,6 +113,7 @@
       fld('Cỡ bàn', seg('q.size', Object.keys(T.SIZES).map(k => [k, k.replace('ft', ' ft')]), q.size)) +
       fld('Miệng lỗ', seg('q.pocket', Object.keys(T.MOUTHS).map(k => [k, T.MOUTHS[k].name]), q.pocket)) +
       fld('Tốc độ nỉ', seg('q.cloth', [['fast', 'Nhanh'], ['medium', 'Vừa'], ['slow', 'Chậm']], q.cloth)) +
+      fld('Băng', seg('q.rail', RAILS, q.rail || 'std'), 'Băng nảy thì bi đi được nhiều lượt bàn hơn.') +
       fld('Quyền phá', seg('q.breakRule', [['winner', 'Thắng được phá'], ['alternate', 'Phá luân phiên']], q.breakRule)) +
       fld('Gọi lỗ', seg('q.call', [['1', 'Có'], ['0', 'Không']], q.call ? 1 : 0), 'Khi bật, phải chỉ định bi và lỗ trước mỗi cú. Bi 8 cuối ván luôn phải gọi.') +
       fld('Đường ngắm', seg('q.assist', ASSIST, q.assist)),
@@ -191,7 +200,7 @@
   UI.keysHtml = () => `<dl class="keys"><dt>Kéo ngang</dt><dd>Xoay cơ. Giữ Shift để xoay rất tinh.</dd><dt>Kéo dọc, lăn chuột</dt><dd>Chỉnh tầm máy quay, phóng to thu nhỏ.</dd><dt>Bấm vào bi</dt><dd>Ngắm nhanh vào bi đó. Bấm lỗ để gọi lỗ.</dd><dt>Thanh lực</dt><dd>Kéo vạch tới mức lực muốn rồi bấm Đánh. Đường ngắm luôn vẽ theo mức lực này. Trong Cài đặt có thể đổi sang kiểu kéo xuống rồi thả.</dd><dt>Phím cách hoặc chuột phải</dt><dd>Giữ, kéo chuột lùi rồi đẩy tới. Đẩy càng nhanh cú càng mạnh.</dd><dt>← →</dt><dd>Xoay cơ 0,05 độ.</dd><dt>↓ ↑, Enter</dt><dd>Thêm lực, bớt lực, đánh. Giữ Shift và lăn chuột cũng chỉnh lực.</dd><dt>W A S D, X</dt><dd>Dời điểm chạm, về tâm bi.</dd><dt>Q, E</dt><dd>Hạ, nâng cán cơ.</dd><dt>Z</dt><dd>Trả hướng cơ về trước lần bấm ngắm nhanh.</dd><dt>C</dt><dd>Xoa lơ.</dd><dt>1 2 3 4, V</dt><dd>Góc nhìn thứ nhất, thứ ba, trên cao, tự do; chuyển vòng.</dd><dt>H</dt><dd>Đổi mức đường ngắm.</dd><dt>F</dt><dd>Tua nhanh khi bi đang chạy.</dd><dt>R</dt><dd>Đánh lại (luyện tập).</dd><dt>Esc</dt><dd>Tạm dừng.</dd></dl>`;
   UI.guide = function () {
     const G = B.Rules.GAMES;
-    panel('Hướng dẫn', `<h3 class="grp">Điểm chạm trên bi cái</h3>` + TECH.map(t => `<div class="tech">${spinSvg(t[1], t[2])}<div><h3>${t[0]}</h3><p>${t[3]}</p></div></div>`).join('') +
+    panel('Hướng dẫn', `<div class="li"><div><h3>Tập từng bước trên bàn</h3><p>Thẻ nhắc lần lượt chỉ cách ngắm, đặt lực, đánh và xoáy. Thẻ gọi lỗ hiện khi bạn vào ván phải gọi lỗ.</p></div><div class="act"><button class="btn pri" id="tutOn" data-act="tutOn">Bắt đầu tập</button></div></div><h3 class="grp">Điểm chạm trên bi cái</h3>` + TECH.map(t => `<div class="tech">${spinSvg(t[1], t[2])}<div><h3>${t[0]}</h3><p>${t[3]}</p></div></div>`).join('') +
       `<p style="padding:14px 0">Vòng đỏ nét đứt là giới hạn: chạm ngoài vòng, hoặc quên xoa lơ, đầu cơ sẽ trượt khỏi bi.</p><h3 class="grp">Điều khiển</h3>${UI.keysHtml()}<h3 class="grp">Luật tóm tắt</h3>` +
       ['8', '9', '10'].map(k => `<h3 style="font-size:22px;margin:12px 0 4px">${G[k].name}</h3><p>${esc(G[k].desc)}</p>`).join('') +
       `<h3 style="font-size:22px;margin:16px 0 6px">Luật chung</h3><ul class="law"><li>Cú phá phải làm rơi bi hoặc đẩy ít nhất 4 bi chạm băng.</li><li>Sau khi chạm bi mục tiêu, phải có bi rơi hoặc có bi chạm băng.</li><li>Bi cái rơi lỗ, văng khỏi bàn hoặc chạm sai bi là lỗi: đối thủ được đặt bi cái tự do.</li><li>9 và 10 bi: ngay sau cú phá được đẩy bi (push-out) tới chỗ bất kỳ, đối thủ chọn đánh hay trả lại.</li><li>9 và 10 bi: ba lỗi liên tiếp là thua ván.</li><li>8 bi: ăn bi 8 sai lỗ, quá sớm hoặc kèm lỗi là thua ván.</li></ul>`);
@@ -201,7 +210,7 @@
   const VIEWS = UI.VIEWS = [['fp', 'Thứ nhất'], ['tp', 'Thứ ba'], ['top', 'Trên cao'], ['free', 'Tự do']];
   function buildRail() {
     $('rail').innerHTML = `<div class="ctl" id="ctl">
-      <button class="spinbtn" id="spinBtn" data-act="spin" aria-label="Chọn điểm chạm trên bi cái"><span id="spinMini"></span><span><b id="spinName">Giữa bi</b><small>Kéo chấm xanh, hoặc bấm để phóng to</small></span></button>
+      <button class="spinbtn" id="spinBtn" data-act="spin" aria-label="Chọn điểm chạm trên bi cái"><span id="spinMini"></span><span><b id="spinName">Giữa bi</b><small id="spinMean"></small></span></button>
       <div class="el"><label class="cap" for="elev"><span id="elevL">Nâng cơ</span><b id="elevV">0°</b></label><input type="range" id="elev" data-k="elev" min="0" max="85" step="1" value="0"></div>
       <div class="fi"><span class="cap" id="fineL"><span>Xoay tinh</span><b id="fineV">0,00°</b></span><div class="fine" id="fine" role="slider" tabindex="0" aria-labelledby="fineL" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0"></div></div>
       <div class="tools"><button class="btn keep" id="bView" data-act="view" title="Đổi góc nhìn (V)">${I.view}<span id="vView">Thứ ba</span><em>Nhìn</em></button><button class="btn keep" id="bAim" data-act="assist" title="Đường ngắm (H)">${I.aim}<span id="vAim">Đầy đủ</span><em>Ngắm</em></button>
@@ -232,7 +241,7 @@
   UI.setStroke = m => { stroke = m; $('power').classList.toggle('set', m === 'set'); };
   const txt = (id, s) => { const e = $(id); if (e.textContent !== s) e.textContent = s; };
   UI.setPower = (plan, drag, spd) => { const p = drag == null ? plan : drag; txt('pwV', Math.round(p * 100) + '%'); $('pwM').style.top = plan * 100 + '%'; $('pwI').style.height = (stroke === 'set' ? plan : drag || 0) * 100 + '%'; $('pwC').setAttribute('transform', `translate(0 ${(drag || 0) * 250})`); $('power').classList.toggle('hot', p > .85); $('pwT').setAttribute('aria-valuenow', Math.round(p * 100)); txt('pwS', f1(spd) + ' m/s'); };
-  UI.setSpin = (a, b, elev) => { $('spinMini').innerHTML = spinSvg(a, b); $('spinBtn').setAttribute('aria-label', 'Điểm chạm trên bi cái: ' + UI.spinName(a, b, elev)); txt('spinName', UI.spinName(a, b, elev)); const p = $('spinPad'); if (p) { p.innerHTML = spinSvg(a, b, true); txt('spinBig', UI.spinName(a, b, elev)); } };
+  UI.setSpin = (a, b, elev) => { $('spinMini').innerHTML = spinSvg(a, b); $('spinBtn').setAttribute('aria-label', 'Điểm chạm trên bi cái: ' + UI.spinName(a, b, elev)); txt('spinName', UI.spinName(a, b, elev)); txt('spinMean', UI.spinMean(a, b, elev)); const p = $('spinPad'); if (p) { p.innerHTML = spinSvg(a, b, true); txt('spinBig', UI.spinName(a, b, elev)); txt('spinWhy', UI.spinMean(a, b, elev)); } };
   UI.setElev = (deg, eff) => { const e = $('elev'); if (+e.value !== deg) e.value = deg; txt('elevV', Math.round(eff) + '°'); const f = eff > 4.5 && eff > deg + 1.5; txt('elevL', f ? 'Vướng, tự nâng' : 'Nâng cơ'); $('elevL').title = f ? 'Cán cơ vướng băng hoặc bi phía sau nên phải nâng ' + Math.round(eff) + '°' : ''; };
   UI.setDir = d => { const v = ((d * 180 / Math.PI) % 360 + 360) % 360; txt('fineV', f1(v, 2) + '°'); $('fine').setAttribute('aria-valuenow', v.toFixed(2)); };
   UI.setChalk = c => { $('chalkBar').style.width = c * 100 + '%'; $('bChalk').classList.toggle('low', c < .4); $('bChalk').setAttribute('aria-label', 'Xoa lơ, còn ' + Math.round(c * 100) + '%'); };
@@ -244,7 +253,7 @@
     const el = $('spinpop'); if (open == null) open = el.hidden;
     if (!open) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
-    el.innerHTML = `<div class="pad" id="spinPad"></div><div class="row"><b class="num" id="spinBig"></b><span class="row"><button class="btn" data-act="spinCenter">Về tâm</button><button class="btn pri" data-act="spin">Xong</button></span></div>`;
+    el.innerHTML = `<div class="pad" id="spinPad"></div><div class="row"><span><b class="num" id="spinBig"></b><small id="spinWhy"></small></span><span class="row"><button class="btn" data-act="spinCenter">Về tâm</button><button class="btn pri" data-act="spin">Xong</button></span></div>`;
     const pad = $('spinPad'); let on = false;
     const mv = e => { const r = pad.getBoundingClientRect(), k = r.width / 200 * 94; H.spin((e.clientX - r.left - r.width / 2) / k, -(e.clientY - r.top - r.height / 2) / k); };
     pad.addEventListener('pointerdown', e => { on = true; pad.setPointerCapture(e.pointerId); mv(e); }); pad.addEventListener('pointermove', e => on && mv(e)); pad.addEventListener('pointerup', () => { on = false; });
@@ -274,6 +283,17 @@
   UI.corner = html => { const c = $('corner'); if (c._h !== html) { c._h = html; c.innerHTML = html; } };
   UI.callBar = c => `<div class="call"><span class="g">Gọi</span><button data-act="callBall" aria-label="Đổi bi đã gọi, đang gọi bi ${c.ball}">${c.ball ? ball(c.ball) : 'bi?'}</button><button data-act="callPocket" aria-label="Đổi lỗ đã gọi">${c.pocket == null ? 'lỗ?' : pkIcon(c.pocket) + UI.pocketName(c.pocket)}</button><button data-act="callSafe" aria-pressed="${!!c.safety}">Thủ</button></div>`;
   UI.cbtn = (act, icon, label, on) => `<button class="btn ${on ? 'on' : ''}" data-act="${act}" ${on != null ? `aria-pressed="${!!on}"` : ''}>${I[icon] || ''}<span>${label}</span></button>`;
+  const keep = (id, html) => { const e = $(id); if (e._h !== html) { e._h = html; e.innerHTML = html; } };
+  // Thẻ nhắc lần đầu chơi: k = phần cần chỉ tới (viền sáng), passive = thẻ chỉ để đọc
+  UI.tip = t => { document.body.dataset.tut = t ? t.k : ''; keep('tip', t ? `<b>${t.title}</b><p>${t.text}</p>${t.key ? `<div class="lg">${LEG}</div>` : ''}<div class="row"><span class="mute">${t.n}</span><button class="btn" data-act="tutOff">Bỏ hướng dẫn</button><button class="btn pri" data-act="tutNext">${t.key || t.k === 'call' ? 'Đã hiểu' : 'Tiếp'}</button></div>` : ''); };
+  const ln = (c, d, w) => `<svg viewBox="0 0 34 12" aria-hidden="true"><path d="M1 6h32" stroke="${c}" stroke-width="${w || 3}" ${d ? 'stroke-dasharray="6 4"' : ''}/></svg>`;
+  const LEG = `<span>${ln('#fff')}bi cái</span><span>${ln('#ffc64a', 0, 4)}bi bị đánh</span><span>${ln('#bfe6ff', 1)}bi cái sau khi chạm</span><span><svg viewBox="0 0 34 12" aria-hidden="true"><ellipse cx="17" cy="6" rx="14" ry="5" fill="#bfe6ff44" stroke="#bfe6ff" stroke-width="1.500"/></svg>chỗ bi cái dừng</span>`;
+  UI.coach = a => { if (a) UI.note(''); keep('coach', a ? `<div><b>${esc(a.what)}</b><p>${esc(a.tip)}</p></div><button class="btn sq" data-act="coachOff" aria-label="Đóng phân tích">${I.close}</button>` : ''); };
+  UI.tablesHtml = (T, code, f, msg) => `${fld('Tốc độ nỉ', seg('f.cloth', CLOTH, f.cloth))}${fld('Băng', seg('f.rail', RAILS, f.rail))}
+    ${fld('Lưu thế này', '<div class="two"><input type="text" id="tbName" maxlength="28" placeholder="Tên thế bi"><button class="btn pri" data-act="tbSave">Lưu</button></div>', '', 'tbName')}
+    ${T.length ? `<div class="tb">${T.map((t, i) => `<div><span>${esc(t.name)}</span><button class="btn" data-act="tbOpen" data-arg="${i}">Mở</button><button class="btn" data-act="tbShare" data-arg="${i}">Lấy mã</button><button class="btn sq" data-act="tbDel" data-arg="${i}" aria-label="Xoá ${esc(t.name)}">${I.close}</button></div>`).join('')}</div>` : '<p class="mute" style="padding:10px 0">Chưa lưu thế nào.</p>'}
+    ${fld('Mã để gửi', `<div class="two"><input type="text" id="tbCode" readonly value="${esc(code)}"><button class="btn" data-act="tbCopy">Sao chép</button></div>`, '', 'tbCode')}
+    ${fld('Dán mã', '<div class="two"><input type="text" id="tbIn" placeholder="BIDA1-…" autocomplete="off" spellcheck="false"><button class="btn" data-act="tbLoad">Mở mã</button></div>', '', 'tbIn')}<p id="tbMsg" role="status">${esc(msg || '')}</p>`;
   UI.stars = stars; UI.coinIcon = coin;
   UI.metrics = m => `<div class="met">${m.map(x => `<span>${x[0]} <b>${x[1]}</b></span>`).join('')}</div>`;
   UI.tray = on => `<div class="tray">${Array.from({ length: 15 }, (_, i) => `<button data-act="toggleBall" data-arg="${i + 1}" class="${on.includes(i + 1) ? 'on' : ''}" aria-pressed="${on.includes(i + 1)}" aria-label="Bi ${i + 1}">${ball(i + 1)}</button>`).join('')}</div>`;

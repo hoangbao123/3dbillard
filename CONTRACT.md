@@ -11,7 +11,7 @@ Mọi chữ hiển thị: tiếng Việt có dấu. Mục tiêu số 1: vật l�
 - Góc hướng `dir`: vector (cos dir, 0, sin dir). "Bên phải người đánh" = (-sin dir, 0, cos dir) (= dir × up).
 - `js/table.js` đã xong, là nguồn hình học DUY NHẤT; đọc nó. Chỉ điều phối sửa nó. Mỗi agent chỉ sửa file của mình; thấy lỗi ở file khác thì báo lại.
 - Bi: id 0 = bi cái, 1..15 = số bi.
-- Không gọi mạng. Không dùng alert/confirm/prompt, không download, không ảnh/âm thanh ngoài (texture vẽ bằng canvas, âm tổng hợp WebAudio).
+- Không gọi mạng, trừ phông chữ Google Fonts (Barlow Condensed, Be Vietnam Pro) nạp bằng `<link>` trong index.html; luôn có phông hệ thống dự phòng trong `--head`, `--body` nên bị chặn mạng vẫn chơi được. Không dùng alert/confirm/prompt, không download, không ảnh/âm thanh ngoài (texture vẽ bằng canvas, âm tổng hợp WebAudio).
 - Trang chạy trong iframe sandbox: pointer lock/fullscreen/audio chỉ gọi trong click và phải bắt lỗi. localStorage có thể ném lỗi.
 
 ## physics.js → `B.Physics`
