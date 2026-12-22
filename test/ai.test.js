@@ -1,0 +1,93 @@
+// node test/ai.test.js [số ván mỗi cặp] : AI thật + physics thật. Mất khoảng 1–2 phút.
+'use strict';
+for (const f of ['table', 'physics', 'rules', 'career', 'ai']) require('../js/' + f + '.js');
+const assert = require('assert'), B = globalThis.Bida, RACKS = +process.argv[2] || 6;
+function rngOf(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const okShot = r => { for (const k of ['dir', 'elev', 'speed', 'a', 'b']) assert(isFinite(r.shot[k]), k); assert(r.shot.speed > 0 && r.shot.speed <= 13 && r.shot.elev >= 0 && r.shot.elev < 1.5 && Math.hypot(r.shot.a, r.shot.b) < 0.75 && r.desc); };
+
+async function match(game, a, b, race, seed) {
+  const rng = rngOf(seed), T = B.Table.make(), w = B.Physics.createWorld({ table: T });
+  let g = B.Rules.create(game, { players: [{ name: 'A', ai: a }, { name: 'B', ai: b }], raceTo: race, breakRule: 'alternate', breaker: seed & 1 });
+  const st = { shots: 0, max: 0, ms: 0, att: [0, 0], made: [0, 0] };
+  w.setBalls(B.Rules.rack(game, T, rng));
+  while (g.phase !== 'matchOver') {
+    assert(st.shots < 300 * race, 'ván kéo quá dài');
+    if (g.phase === 'rackOver') { g.nextRack(); w.setBalls(B.Rules.rack(game, T, rng)); continue; }
+    const lv = g.players[g.turn].ai;
+    if (g.decision) { const id = B.AI.decide(w, g, lv); assert(g.decision.options.some(o => o.id === id)); g.decide(w, id); continue; }
+    const hand = g.ballInHand, r = await B.AI.think(w, g, lv, { rng, budget: 1200 });
+    okShot(r); st.max = Math.max(st.max, r.stats.ms); st.ms += r.stats.ms; st.shots++;
+    if (hand) { assert(r.placeCue, 'phải đặt bi cái'); assert(g.canPlaceCue(w, r.placeCue.x, r.placeCue.z), 'chỗ đặt bi cái sai'); w.placeBall(0, r.placeCue.x, r.placeCue.z); } else assert(!r.placeCue);
+    if (g.needsCall && !r.pushOut) assert(r.call); if (r.pushOut) assert(g.canPushOut);
+    const before = B.Rules.snapshot(w), me = g.turn; w.strike(r.shot);
+    const out = g.evaluate(w, w.simulate(25), { call: r.call, pushOut: r.pushOut, before });
+    if (/^(Ăn|Bank|Combo)/.test(r.desc)) { st.att[me]++; if (out.stats.made) st.made[me]++; }
+    for (const id of out.spot) { const p = g.spotPosition(w, id); assert(w.canPlace(id, p.x, p.z), 'chỗ đặt lại bi bị chồng'); w.placeBall(id, p.x, p.z); }
+    if (st.shots % 7 === 0) g = B.Rules.restore(JSON.parse(JSON.stringify(g.serialize())));   // lưu/khôi phục giữa ván
+    assert.equal(w.balls.filter(b => b.id && b.state !== 'pocketed' && b.state !== 'off').length > 0 || g.phase !== 'play', true);
+  }
+  return { w: g.matchWinner, st };
+}
+
+(async () => {
+  assert(B.AI.LEVELS.length >= 6);
+  for (let i = 1; i < B.AI.LEVELS.length; i++) assert(B.AI.LEVELS[i].aimErr < B.AI.LEVELS[i - 1].aimErr);
+  for (const l of B.AI.LEVELS) assert(l.id in B.Career.RATING && B.Career.cueOf(l.cue) && B.Career.cueOf(l.breakCue));
+
+  // Thế bi bị che kín: vẫn phải trả cú trong hạn; tay cao phải kick trúng phần lớn
+  const T = B.Table.make(), w = B.Physics.createWorld({ table: T });
+  const G = (game, over) => Object.assign(B.Rules.restore(Object.assign(B.Rules.create(game, { players: [{ name: 'A', ai: 'pro' }, { name: 'B', ai: 'pro' }], raceTo: 1 }).serialize(), { phase: 'play', ballInHand: null })), over);
+  w.setBalls([{ id: 0, x: 0, z: 0 }].concat([4, 5, 6, 7, 8, 9].map((id, i) => ({ id, x: 0.085 * Math.cos(i * 0.72 - 1.8), z: 0.085 * Math.sin(i * 0.72 - 1.8) })), [{ id: 1, x: 0.9, z: 0.1 }]));
+  let hit = 0;
+  for (let i = 0; i < 6; i++) {
+    const g = G('9'), r = await B.AI.think(w, g, 'vodich', { rng: rngOf(i) }); okShot(r); assert(r.stats.ms < 2500, 'nghĩ quá lâu ' + r.stats.ms);
+    const c = w.clone(), before = B.Rules.snapshot(c); c.strike(r.shot); if (!g.evaluate(c, c.simulate(20), { call: r.call, before }).foul) hit++;
+  }
+  console.log('kick khi bị che: hợp lệ ' + hit + '/6'); assert(hit >= 3);
+
+  // Không giữ luồng chính quá lâu
+  let last = performance.now(), worst = 0, on = true; const spin = () => { const n = performance.now(); worst = Math.max(worst, n - last); last = n; if (on) setImmediate(spin); }; spin();
+  const wr = B.Physics.createWorld({ table: T }); wr.setBalls([{ id: 0, x: -0.6, z: 0.1 }, { id: 1, x: 0.4, z: 0.2 }, { id: 2, x: 0.8, z: -0.4 }, { id: 9, x: -0.3, z: -0.4 }]);
+  const lat = []; for (let i = 0; i < 4; i++) { worst = 0; await B.AI.think(wr, G('9'), 'vodich', { rng: rngOf(i) }); lat.push(worst.toFixed(1)); } on = false;
+  console.log('lát dài nhất mỗi lần nghĩ (ms):', lat.join(', '));
+
+  assert(lat.slice(1).every(v => v < 16), 'giữ luồng quá lâu');
+
+  // Bi dính băng vẫn phải được xét ăn dọc băng, cả băng dài lẫn băng ngắn
+  const lim = Math.sqrt(T.R * T.R - (T.noseH - T.R) ** 2);
+  for (const gap of [0, 0.0005, 0.001, 0.003, 0.01]) {
+    assert(B.AI.listPots(T, [{ id: 1, x: 0.4, z: T.b - lim - gap }], -0.1, 0.1, [1], [1], 0.001, false).some(q => q.pocket === 3), 'băng dài, hở ' + gap);
+    assert(B.AI.listPots(T, [{ id: 1, x: T.a - lim - gap, z: 0.2 }], 0.7, -0.2, [1], [1], 0.001, false).some(q => q.pocket === 3), 'băng ngắn, hở ' + gap);
+  }
+  // Bi treo ngay miệng lỗ (qua cả điểm ngắm): từng làm hai máy đánh trượt mãi không dứt
+  for (const o of [{ x: -1.27202, z: -0.60474 }, { x: 1.24, z: 0.6 }, { x: 0.005, z: 0.64 }]) {
+    wr.setBalls([{ id: 0, x: 0, z: 0 }, { id: 9, x: o.x, z: o.z }]); let k = 0;
+    for (let i = 0; i < 4; i++) { const r = await B.AI.think(wr, G('9', i % 2 ? { ballInHand: 'anywhere' } : {}), 'pro', { rng: rngOf(i) }), c = wr.clone(); if (r.placeCue) c.placeBall(0, r.placeCue.x, r.placeCue.z); c.strike(r.shot); if (c.simulate(20).some(e => e.type === 'pocket' && e.ball === 9)) k++; }
+    assert(k >= 3, 'không ăn được bi treo miệng lỗ ' + JSON.stringify(o) + ' ' + k);
+  }
+  wr.setBalls([{ id: 0, x: 0.3, z: 0.1 }, { id: 9, x: 0.8, z: T.b - lim }]);
+  let rail = 0; for (let i = 0; i < 6; i++) { const r = await B.AI.think(wr, G('9'), 'vodich', { rng: rngOf(i) }), c = wr.clone(); c.strike(r.shot); if (c.simulate(20).some(e => e.type === 'pocket' && e.ball === 9)) rail++; }
+  console.log('ăn bi dính băng: ' + rail + '/6'); assert(rail >= 4);
+
+  // Dự phòng khi vật lý lỗi
+  const bad = B.Physics.createWorld({ table: T }); bad.setBalls([{ id: 0, x: 0, z: 0 }, { id: 9, x: 0.5, z: 0 }]); bad.clone = () => { throw new Error('giả lỗi'); }; const warn = console.warn; console.warn = () => {};
+  okShot(await B.AI.think(bad, G('9'), 'tap')); console.warn = warn;
+
+  // Trình cao thắng nhiều hơn ở cả ba thể loại
+  const tot = {}, pot = {}; let max = 0, ms = 0, shots = 0;
+  for (const game of ['8', '9', '10']) for (const [lo, hi] of [['tap', 'kha'], ['kha', 'vodich']]) {
+    let win = 0;
+    for (let i = 0; i < RACKS; i++) {
+      const sw = i >> 1 & 1, r = await match(game, sw ? hi : lo, sw ? lo : hi, 1, 100 + i), k = sw ? 0 : 1; if (r.w === k) win++;
+      for (const [l, j] of [[hi, k], [lo, 1 - k]]) { pot[l] = pot[l] || [0, 0]; pot[l][0] += r.st.made[j]; pot[l][1] += r.st.att[j]; }
+      max = Math.max(max, r.st.max); ms += r.st.ms; shots += r.st.shots;
+    }
+    console.log(game + ' bi: ' + hi + ' thắng ' + lo + ' ' + win + '/' + RACKS); tot[hi] = (tot[hi] || 0) + win;
+  }
+  for (const l in pot) { pot[l] = pot[l][0] / pot[l][1]; console.log('tỉ lệ ăn bi ' + l + ': ' + (100 * pot[l]).toFixed(0) + '%'); }
+  console.log('nghĩ trung bình ' + (ms / shots).toFixed(0) + ' ms, lâu nhất ' + max.toFixed(0) + ' ms');
+  for (const l in tot) assert(tot[l] >= RACKS * 3 * 0.65, l + ' thắng quá ít: ' + tot[l]);
+  assert(pot.tap < pot.kha && pot.kha < pot.vodich && pot.vodich > 0.85 && pot.tap < 0.5); assert(max < 2500);
+  const m = await match('9', 'tinh', 'tinh', 3, 5); console.log('trận chạm 3 trọn vẹn: ' + m.st.shots + ' cú');
+  console.log('ai: đạt');
+})().catch(e => { console.error(e); process.exit(1); });

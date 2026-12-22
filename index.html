@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Bida 3D</title>
+<meta name="claude:search" content="Game bida pool 3D chạy trong trình duyệt: 8 bi, 9 bi, 10 bi với vật lý thật (cule, trô, áp phê, massé, jump). Người chơi đặt lực rồi đánh hoặc kéo cơ, chọn điểm chạm trên bi cái, đấu với máy nhiều trình hoặc hai người cùng máy, đi giải đấu, luyện bài tập, mua cơ và nỉ. Bàn bida ban đêm, nỉ xanh, khung gỗ, bi ngà. Còn gọi là pool, billiards, bi-a lỗ.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-screen="boot">
+<div id="boot" role="status">
+  <strong>Bida 3D</strong>
+  <p id="bootmsg">Đang bật đèn bàn, xếp bi…</p>
+  <div class="bootbar"><i id="bootbar"></i></div>
+</div>
+
+<div id="app">
+  <div id="stage"><canvas id="cv" aria-label="Bàn bida 3D" tabindex="-1"></canvas>
+    <div id="status" role="status" aria-live="polite"></div>
+    <div id="note" aria-live="off"></div>
+    <div id="coins" aria-hidden="true"></div>
+    <div id="spinpop" hidden></div>
+    <div id="corner"></div>
+  </div>
+  <header id="top"></header>
+  <div id="power"></div>
+  <footer id="rail"></footer>
+  <nav id="menu" aria-label="Menu chính"></nav>
+  <section id="panel" aria-live="off" hidden></section>
+</div>
+<dialog id="dlg"></dialog>
+
+<script>
+function bootStep(p, t) { document.getElementById('bootbar').style.width = p + '%'; if (t) document.getElementById('bootmsg').textContent = t; }
+window.addEventListener('error', function (e) {
+  if (document.body.dataset.screen === 'boot') document.getElementById('bootmsg').textContent = 'Không khởi động được trò chơi. Hãy tải lại trang. (' + (e.message || 'thiếu tệp') + ')';
+});
+</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Be+Vietnam+Pro:wght@400;500;600&display=swap">
+<script src="vendor/three.min.js"></script>
+<script>bootStep(45, 'Đang căng nỉ và chỉnh băng…')</script>
+<script src="js/table.js"></script>
+<script src="js/physics.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/drills.js"></script>
+<script src="js/career.js"></script>
+<script>bootStep(70, 'Đang xoa lơ đầu cơ…')</script>
+<script src="js/audio.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/ui.js"></script>
+<script>bootStep(90, 'Đang thả đèn xuống bàn…')</script>
+<script src="js/main.js"></script>
+</body>
+</html>

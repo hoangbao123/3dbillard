@@ -1,0 +1,301 @@
+// Giao diện DOM: menu, bảng điểm, thanh điều khiển, cửa hàng, nhánh đấu, hộp thoại. Không giữ luật chơi; mọi hành động gọi về H (main.js).
+(function (B) {
+  'use strict';
+  const UI = B.UI = {};
+  let H = {};
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const nf = n => Math.round(n || 0).toLocaleString('vi-VN');
+  const f1 = (n, d) => (n || 0).toLocaleString('vi-VN', { minimumFractionDigits: d == null ? 1 : d, maximumFractionDigits: d == null ? 1 : d });
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  UI.esc = esc; UI.nf = nf; UI.f1 = f1;
+
+  // ---------- hình vẽ ----------
+  const COL = ['#f3ead6', '#efb526', '#2257b0', '#cf3a2c', '#6a3a94', '#e8772b', '#1f7a4b', '#8a2a2c', '#1b1b1d'];
+  const ball = n => {
+    if (n === 0) return '<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="#f3ead6"/><circle cx="25" cy="15" r="3" fill="#cf3a2c"/></svg>';
+    const c = COL[n > 8 ? n - 8 : n], st = n > 8;
+    return `<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="${st ? '#f3ead6' : c}"/>${st ? `<path d="M3.7 10.3a19 19 0 0 1 32.6 0v19.4a19 19 0 0 1-32.6 0z" fill="${c}"/>` : ''}${n === 8 ? '<circle cx="20" cy="20" r="18.5" fill="none" stroke="#6d7b76"/>' : ''}<circle cx="20" cy="20" r="10.5" fill="#f8f2e4"/><text x="20" y="25.6" text-anchor="middle" font-family="Barlow Condensed,Arial Narrow,sans-serif" font-weight="700" font-size="${n > 9 ? 14 : 16}" fill="#1b1b1d">${n}</text></svg>`;
+  };
+  UI.ball = ball;
+  const ic = (d, x) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${x || ''}>${d}</svg>`;
+  const I = UI.icons = {
+    pause: ic('<path d="M8 5v14M16 5v14"/>'), back: ic('<path d="M15 5l-7 7 7 7"/>'), close: ic('<path d="M6 6l12 12M18 6L6 18"/>'),
+    view: ic('<path d="M2 12s3.600-6.500 10-6.500S22 12 22 12s-3.600 6.500-10 6.500S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'), aim: ic('<circle cx="17" cy="7" r="4"/><path d="M4 20l9.5-9.5" stroke-dasharray="3 3"/>'),
+    chalk: ic('<path d="M4.500 8.500L12 5l7.500 3.500L12 12z" fill="#7cc0e6" stroke="#7cc0e6"/><path d="M4.500 8.500v7.500l7.500 4 7.500-4V8.500M12 12v8"/>'), undo: ic('<path d="M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3"/>'), play: ic('<path d="M8 5l11 7-11 7z"/>'), cue: ic('<path d="M4 20L20 4M4 20l5-3.6M4 20l3.6-5"/>'),
+    ff: ic('<path d="M4 6l7 6-7 6zM13 6l7 6-7 6z"/>'), replay: ic('<path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5"/>'), redo: ic('<path d="M9 6L4 11l5 5M4 11h10a6 6 0 0 1 0 12" transform="translate(0 -3)"/>'),
+    hand: ic('<circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>'), edit: ic('<path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/>'), clear: ic('<path d="M4 17c4-9 9 3 16-9M5 21h14"/>'),
+    help: ic('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1.9-1.1 1.8M12 17v.01"/>'), rack: ic('<path d="M12 4L3 20h18z"/>')
+  };
+  const star = on => `<svg viewBox="0 0 24 24" class="${on ? 'on' : ''}" aria-hidden="true"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5L2.500 9.500l6.600-.9z"/></svg>`;
+  const stars = n => `<span class="stars" role="img" aria-label="${n || 0} trên 3 sao">${[1, 2, 3].map(i => star(n >= i)).join('')}</span>`;
+  const coin = '<i class="coin"></i>';
+  // Tên lỗ đổi theo hướng người chơi đang nhìn: PV[i] = { name, u, v } (u sang phải, v ra xa, trong khoảng -1..1)
+  let PV = [];
+  UI.setPocketView = v => { PV = v; };
+  UI.pocketName = i => (PV[i] || {}).name || '';
+  const pkIcon = i => { const wide = PV.some(q => Math.abs(q.u) > 1.5), W = wide ? 20 : 11, H = wide ? 11 : 20, k = wide ? 5 : 5.5, p = PV.map(q => [12 + q.u * k, 12 - q.v * (wide ? 5.5 : 5)]); return `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="${12 - W / 2}" y="${12 - H / 2}" width="${W}" height="${H}" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/>${p.map((q, k) => `<circle cx="${q[0]}" cy="${q[1]}" r="${k === i ? 4 : 2}" fill="${k === i ? 'currentColor' : '#7a8d85'}"/>`).join('')}</svg>`; };
+
+  // Bi cái lớn để chọn điểm chạm. r = bán kính trong viewBox 200
+  const MAXO = 0.6;
+  let LIMNOW = 0.5;
+  UI.setLimit = l => { LIMNOW = l; };
+  const spinSvg = (a, b, big) => {
+    const R = 94, x = 100 + a * R, y = 100 - b * R;
+    return `<svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="${R}" fill="#f3ead6"/><path d="M14 132a94 94 0 0 0 172 0a120 120 0 0 1-172 0z" fill="#cdbf9f"/>
+      ${big ? '<path d="M100 14V186M14 100H186" stroke="#c9ba98" stroke-width="1.5"/>' : ''}<circle cx="100" cy="100" r="${LIMNOW * R}" fill="none" stroke="#cf3a2c" stroke-width="${big ? 2 : 3.5}" stroke-dasharray="7 6"/>
+      ${big ? '<g font-family="Be Vietnam Pro,sans-serif" font-size="11.5" font-weight="600" fill="#4b3c2a" text-anchor="middle"><text x="100" y="31">Cule</text><text x="100" y="180">Trô</text><text class="ap" x="30" y="95">Áp phê</text><text x="30" y="109">trái</text><text class="ap" x="170" y="95">Áp phê</text><text x="170" y="109">phải</text></g>' : ''}
+      <circle cx="${x}" cy="${y}" r="${big ? 11 : 17}" fill="#3d8fc0" stroke="#173b52" stroke-width="2"/></svg>`;
+  };
+  UI.spinName = (a, b, elev) => {
+    const m = Math.hypot(a, b), v = b > 0.07 ? 'cule' : b < -0.07 ? 'trô' : '', h = a > 0.07 ? 'áp phê phải' : a < -0.07 ? 'áp phê trái' : '';
+    const deep = Math.abs(b) > 0.4 ? ' sâu' : Math.abs(b) < 0.2 ? ' nhẹ' : '';
+    let s = v ? v + deep + (h ? ' + ' + h : '') : h || (m < 0.02 ? 'giữa bi' : 'gần tâm bi');
+    if (elev > 0.42) s = (Math.abs(a) > 0.12 ? 'massé' : 'nhảy bi') + (v || h ? ' + ' + (h && Math.abs(a) > 0.12 ? h : s) : '');
+    return s[0].toUpperCase() + s.slice(1);
+  };
+
+  // ---------- khởi tạo ----------
+  const seg = (k, opts, val) => `<div class="seg" role="radiogroup" data-k="${k}">${opts.map(o => `<button type="button" role="radio" data-v="${esc(o[0])}" aria-checked="${String(o[0]) === String(val)}">${esc(o[1])}</button>`).join('')}</div>`;
+  const fld = (label, ctl, note, id) => `<div class="fld">${id ? `<label for="${id}">${label}</label>` : `<span class="lb">${label}</span>`}<div>${ctl}</div>${note ? `<p class="note">${note}</p>` : ''}</div>`;
+  const pct = (v, a, b) => clamp((v - a) / (b - a), 0.04, 1) * 100;
+
+  UI.init = function (handlers) {
+    H = handlers;
+    document.addEventListener('click', e => {
+      const t = e.target.closest('[data-act]');
+      if (t && !t.disabled) { H.sound && H.sound('click'); H.act(t.dataset.act, t.dataset.arg, t); if (document.body.dataset.screen === 'game' && document.activeElement === t && e.detail) t.blur(); return; }
+      const s = e.target.closest('.seg button');
+      if (s) { const g = s.parentNode; [...g.children].forEach(c => c.setAttribute('aria-checked', c === s)); H.sound && H.sound('click'); H.pick(g.dataset.k, s.dataset.v); }
+    });
+    document.addEventListener('keydown', e => {
+      const s = e.target.closest && e.target.closest('.seg button'); if (!s || !/^Arrow(Left|Right)$/.test(e.key)) return;
+      const n = e.key === 'ArrowRight' ? s.nextElementSibling : s.previousElementSibling; if (n) { n.focus(); n.click(); }
+    });
+    document.addEventListener('input', e => { const t = e.target; if (t.dataset && t.dataset.k) H.pick(t.dataset.k, t.type === 'range' ? +t.value : t.value); });
+    buildRail(); buildPower();
+  };
+  UI.screen = s => { document.body.dataset.screen = s; };
+
+  // ---------- menu ----------
+  UI.menu = function (p, lv, cont, cur) {
+    const items = [['quick', 1, 'Chơi nhanh', '8, 9, 10 bi với máy hoặc bạn bè'], ['tour', 2, 'Giải đấu', 'Thắng từng vòng, lĩnh tiền thưởng'], ['practice', 3, 'Luyện tập', 'Bài chấm sao và bàn tự do'],
+      ['shop', 4, 'Tủ cơ', 'Cơ, nỉ và gỗ'], ['profile', 5, 'Hồ sơ', 'Cấp, thống kê, thành tựu'], ['guide', 6, 'Hướng dẫn', 'Cule, trô, áp phê, massé, luật'], ['settings', 7, 'Cài đặt', 'Âm thanh, đồ hoạ, độ nhạy']];
+    $('menu').innerHTML = `<div class="in"><h1>Bida 3D</h1><p class="who"><b>${esc(p.name)}</b>, cấp ${lv.level}, <span class="purse">${coin}${nf(p.coins)}</span></p><div class="list">` +
+      (cont ? `<button class="mi wide" data-act="continue">${ball(0)}<span>Chơi tiếp<small>${esc(cont)}</small></span></button>` : '') +
+      items.map(i => `<button class="mi" data-act="panel" data-arg="${i[0]}" ${cur === i[0] ? 'aria-current="true"' : ''}>${ball(i[1])}<span>${i[2]}<small>${i[3]}</small></span></button>`).join('') + '</div></div>';
+  };
+  UI.closePanel = () => { $('panel').hidden = true; };
+  function panel(title, body, foot, p) {
+    const el = $('panel'), old = el.dataset.t === title && !el.hidden ? el.querySelector('.body').scrollTop : 0;
+    el.dataset.t = title; el.hidden = false; el.setAttribute('aria-label', title);
+    el.innerHTML = `<header><button class="btn sq" data-act="closePanel" aria-label="Quay lại">${I.back}</button><h2>${title}</h2>${p ? `<span class="purse">${coin}${nf(p.coins)}</span>` : ''}</header><div class="body">${body}</div>${foot ? `<footer>${foot}</footer>` : ''}`;
+    el.querySelector('.body').scrollTop = old;
+  }
+
+  const ONOFF = [['1', 'Bật'], ['0', 'Tắt']];
+  const ASSIST = [['full', 'Đầy đủ'], ['short', 'Ngắn'], ['none', 'Tắt']];
+  UI.quick = function (q) {
+    const lv = B.AI.LEVELS.map(l => [l.id, l.name]), T = B.Table;
+    panel('Chơi nhanh',
+      fld('Luật chơi', seg('q.game', [['8', '8 bi'], ['9', '9 bi'], ['10', '10 bi']], q.game), esc(B.Rules.GAMES[q.game].desc || '')) +
+      fld('Đối thủ', seg('q.opp', [['ai', 'Máy'], ['human', 'Hai người cùng máy']], q.opp)) +
+      (q.opp === 'ai' ? fld('Trình của máy', seg('q.level', lv, q.level), esc((B.AI.LEVELS.find(l => l.id === q.level) || {}).desc || '')) : fld('Tên người thứ hai', `<input type="text" id="q-name2" maxlength="18" data-k="q.name2" value="${esc(q.name2)}">`, '', 'q-name2')) +
+      fld('Chạm mấy ván', seg('q.raceTo', [1, 2, 3, 5, 7, 9].map(n => [n, n]), q.raceTo)) +
+      fld('Cỡ bàn', seg('q.size', Object.keys(T.SIZES).map(k => [k, k.replace('ft', ' ft')]), q.size)) +
+      fld('Miệng lỗ', seg('q.pocket', Object.keys(T.MOUTHS).map(k => [k, T.MOUTHS[k].name]), q.pocket)) +
+      fld('Tốc độ nỉ', seg('q.cloth', [['fast', 'Nhanh'], ['medium', 'Vừa'], ['slow', 'Chậm']], q.cloth)) +
+      fld('Quyền phá', seg('q.breakRule', [['winner', 'Thắng được phá'], ['alternate', 'Phá luân phiên']], q.breakRule)) +
+      fld('Gọi lỗ', seg('q.call', [['1', 'Có'], ['0', 'Không']], q.call ? 1 : 0), 'Khi bật, phải chỉ định bi và lỗ trước mỗi cú. Bi 8 cuối ván luôn phải gọi.') +
+      fld('Đường ngắm', seg('q.assist', ASSIST, q.assist)),
+      `<button class="btn pri" id="startQuick" data-act="startQuick">Vào bàn</button>`);
+  };
+
+  const POCK = k => ({ easy: 'lỗ rộng', standard: 'lỗ tiêu chuẩn', pro: 'lỗ siết' }[k] || '');
+  const bracketHtml = br => `<div class="scroll"><div class="brk">${br.map((r, i) => `<div class="rd"><h4>${roundName(br.length, i)}</h4><div class="ms">${r.map(m => `<div class="mt ${m.me ? 'me' : ''}">${[['a', 'sa'], ['b', 'sb']].map(([k, s]) => `<div class="${m.winner == null ? '' : m.winner === m[k] ? 'w' : 'l'}"><span>${esc(m[k] || 'Chờ')}</span><b class="num">${m.winner == null ? '' : m[s]}</b></div>`).join('')}</div>`).join('')}</div></div>`).join('')}</div></div>`;
+  const roundName = (n, i) => ['Chung kết', 'Bán kết', 'Tứ kết', 'Vòng 1/8'][n - 1 - i] || 'Vòng ' + (i + 1);
+  UI.bracketHtml = bracketHtml;
+  UI.tour = function (p, lv, cur, br, saved) {
+    let top = '';
+    if (cur) {
+      const t = B.Career.TOURNAMENTS.find(x => x.id === p.tour.id) || {};
+      top = `<h3 class="grp">${esc(t.name || 'Giải đang đánh')}</h3><p>${esc(cur.roundName || 'Vòng ' + cur.round)}: gặp <b>${esc(cur.opponent.name)}</b> (${esc(lvName(cur.opponent.level))}), chạm ${cur.cfg && cur.cfg.raceTo || t.raceTo}.</p>${bracketHtml(br)}
+        <div class="row" style="padding:6px 0 10px"><button class="btn pri" id="playTour" data-act="playTour">${saved ? 'Đánh tiếp trận đang dở' : 'Vào trận'}</button><button class="btn bad" data-act="quitTour">Bỏ giải</button></div>`;
+    }
+    panel('Giải đấu', top + B.Career.TOURNAMENTS.map(t => {
+      const lock = lv.level < (t.reqLevel || 0), poor = p.coins < t.entry;
+      return `<div class="li ${lock ? 'off' : ''}"><div><h3>${esc(t.name)}</h3><p>${esc(t.desc)}</p><div class="meta"><span><b>${esc(B.Rules.GAMES[t.game].name)}</b>, chạm ${t.raceTo}</span><span>${t.size} người</span><span>Bàn ${esc(String(t.tableSize).replace('ft', ' ft'))}, ${POCK(t.pocket)}</span><span>Thưởng tới <b>${nf(t.prizes.reduce((a, b) => a + b, 0))}</b> xu</span><span>Phí <b>${t.entry ? nf(t.entry) + ' xu' : 'miễn phí'}</b></span></div></div>
+        <div class="act">${lock ? `<span class="mute">Mở ở cấp ${t.reqLevel}</span>` : `<button class="btn" data-act="joinTour" data-arg="${esc(t.id)}" ${cur || poor ? 'disabled' : ''}>${poor && !cur ? 'Chưa đủ xu' : 'Đăng ký'}</button>`}</div></div>`;
+    }).join(''), '', p);
+  };
+  const lvName = id => { const l = B.AI.LEVELS.find(x => x.id === id); return l ? l.name : id; };
+  UI.levelName = lvName;
+
+  UI.practice = function (p) {
+    const g = {}; B.Drills.LIST.forEach(d => (g[d.group] = g[d.group] || []).push(d));
+    const got = B.Drills.LIST.reduce((s, d) => s + (p.drills[d.id] || 0), 0);
+    panel('Luyện tập', `<div class="li"><div><h3>Bàn tự do</h3><p>Đặt bi tuỳ ý, thêm bớt bi, đánh lại cú vừa rồi, xem vệt chạy và số đo từng cú.</p></div><div class="act"><button class="btn pri" id="freeTable" data-act="free">Mở bàn tự do</button></div></div><p class="mute" style="padding-top:14px">Đã đạt ${got} trên ${B.Drills.LIST.length * 3} sao</p>` +
+      Object.keys(g).map(k => `<h3 class="grp">${esc(k)}</h3>` + g[k].map(d => `<button class="li" data-act="drill" data-arg="${esc(d.id)}"><div><h3>${esc(d.name)}</h3><p>${esc(d.desc)}</p></div>${stars(p.drills[d.id] || 0)}</button>`).join('')).join(''));
+  };
+
+  const stick = l => `<svg class="stick" viewBox="0 0 600 22" preserveAspectRatio="none" aria-hidden="true"><path d="M0 8.500h5v5H0z" fill="${esc(l.tip)}"/><path d="M5 8.500h9v5H5z" fill="#efe6d0"/><path d="M14 8.500L330 7v8L14 13.500z" fill="${esc(l.shaft)}"/><path d="M330 7h9v8h-9z" fill="${esc(l.ring)}"/><path d="M339 7l101-1v10l-101-1z" fill="${esc(l.forearm)}"/><path d="M440 6l95-1.200v12.400L440 16z" fill="${esc(l.wrap)}"/><path d="M535 4.800h7v12.400h-7z" fill="${esc(l.ring)}"/><path d="M542 4.800L592 4v14l-50-.8z" fill="${esc(l.butt)}"/><rect x="592" y="4" width="8" height="14" rx="3" fill="#17191a"/><path d="M5 9.500L592 6v1.600L5 10.600z" fill="#fff" opacity=".28"/></svg>`;
+  UI.shop = function (p, lv, tab) {
+    const C = B.Career, cues = C.CUES, cur = cues.find(c => c.id === p.cue) || cues[0];
+    const rng = k => { const v = cues.map(c => c[k] || 0); return [Math.min(...v), Math.max(...v)]; };
+    const r = { m: rng('maxSpeed'), e: rng('eff'), t: rng('tipFriction'), s: rng('squirt') };
+    const spec = c => [['Lực tối đa', pct(c.maxSpeed, r.m[0] * .8, r.m[1]), 'm', c.maxSpeed], ['Độ nảy', pct(c.eff, r.e[0] * .9, r.e[1]), 'e'], ['Bám lơ', pct(c.tipFriction, r.t[0] * .8, r.t[1]), 't'], ['Ít lệch áp phê', pct(r.s[1] * 1.15 - c.squirt, 0, r.s[1] * 1.15 - r.s[0]), 's']];
+    const sc = spec(cur);
+    const have = (k, id) => k === 'cue' ? p.cues.includes(id) : owned(p, k, id);
+    let body = `<div style="padding:4px 0 6px">${seg('shopTab', [['cue', 'Cơ'], ['cloth', 'Nỉ'], ['wood', 'Bàn gỗ']], tab)}</div>`;
+    const btn = (k, o, on) => on ? '<span class="mute">Đang dùng</span>' : have(k, o.id) ? `<button class="btn" data-act="equip" data-arg="${k}:${esc(o.id)}">Dùng</button>` : lv.level < (o.level || 0) ? `<span class="mute">Mở ở cấp ${o.level}</span>` : `<button class="btn pri" data-act="buy" data-arg="${k}:${esc(o.id)}" ${p.coins < o.price ? 'disabled' : ''}>${coin}${nf(o.price)}</button>`;
+    if (tab === 'cue') body += `<p class="mute" style="font-size:14px">Vạch xanh là cơ đang cầm: ${esc(cur.name)}.</p>` + cues.map(c => `<div class="cue"><div class="hd"><h3>${esc(c.name)}</h3>${c.kind !== 'play' && have('cue', c.id) && (c.kind === 'break' ? p.breakCue : p.jumpCue) === c.id ? `<span class="mute">${c.kind === 'break' ? 'Tự lấy khi phá bi' : 'Bấm Đổi cơ khi cần nhảy'}</span>` : btn('cue', c, p.cue === c.id)}</div>${stick(c.look)}<p>${esc(c.desc)}</p><div class="specs" style="margin-top:10px">${spec(c).map((s, i) => `<div>${s[0]}<div class="bar"><i style="width:${s[1]}%"></i></div><div class="bar" style="height:2px;background:none;margin-top:2px"><i class="cur" style="width:${sc[i][1]}%"></i></div></div>`).join('')}</div></div>`).join('');
+    else {
+      const L = tab === 'cloth' ? C.CLOTHS : C.TABLES, now = UI.themeOf(p);
+      body += `<div class="themes">${L.map(o => `<div class="li"><i class="sw" style="background:${esc(o.cloth || now.cloth)};border-color:${esc(o.wood || now.wood)}"></i><h3>${esc(o.name)}</h3><div class="act">${btn(tab, o, now[tab + 'Id'] === o.id)}</div></div>`).join('')}</div>`;
+    }
+    panel('Tủ cơ', body, '', p);
+  };
+  const owned = (p, k, id) => p.themes.includes(id);
+  UI.themeOf = p => ({ cloth: p.theme.cloth, wood: p.theme.wood, clothId: p.theme.clothId, woodId: p.theme.woodId });
+
+  UI.profile = function (p, lv) {
+    const rows = B.Career.summary(p), at = lv.need ? clamp(lv.into / lv.need, 0, 1) * 100 : 100;
+    panel('Hồ sơ', `<div class="lvl"><span class="n" aria-label="Cấp ${lv.level}">${lv.level}</span><div><h3 style="font-size:28px">${esc(lv.title)}</h3><p class="mute">${lv.need ? `${nf(lv.into)} trên ${nf(lv.need)} điểm kinh nghiệm tới cấp ${lv.level + 1}` : 'Đã đạt cấp cao nhất'}</p></div><div class="xp"><i style="width:${at}%"></i></div></div>
+      ${fld('Tên trên bảng điểm', `<input type="text" id="p-name" maxlength="18" data-k="name" value="${esc(p.name)}">`, '', 'p-name')}
+      <dl class="stats">${rows.map(r => `<div><dt>${esc(r.label)}</dt><dd>${esc(r.value)}</dd></div>`).join('')}</dl>
+      <h3 class="grp">Thành tựu</h3><div class="ach">${B.Career.ACHIEVEMENTS.map((a, i) => `<div class="${p.achievements[a.id] ? 'on' : ''}">${ball(i % 15 + 1)}<b>${esc(a.name)}</b><span>${esc(a.desc)}${a.coins ? ` (+${nf(a.coins)} xu)` : ''}</span></div>`).join('')}</div>`, '', p);
+  };
+
+  UI.settings = function (s) {
+    const sl = (k, l, v, a, b, st, n) => fld(l, `<input type="range" id="s-${k}" data-k="s.${k}" min="${a}" max="${b}" step="${st}" value="${v}">`, n, 's-' + k);
+    panel('Cài đặt', sl('volume', 'Âm lượng', s.volume, 0, 1, .05) +
+      fld('Tiếng quán', seg('s.ambience', ONOFF, s.ambience), 'Tiếng nền rất nhỏ như đang ngồi trong quán bida.') +
+      fld('Đồ hoạ', seg('s.quality', [['low', 'Nhẹ'], ['medium', 'Vừa'], ['high', 'Đẹp']], s.quality), 'Chọn Nhẹ nếu hình bị giật.') +
+      fld('Cách đánh', seg('s.stroke', [['set', 'Đặt lực rồi bấm Đánh'], ['pull', 'Kéo và thả']], s.stroke), 'Đặt lực: kéo vạch lực tới mức muốn rồi bấm nút Đánh. Kéo và thả: kéo cơ xuống, thả tay là đánh.') +
+      sl('sens', 'Độ nhạy xoay cơ', s.sens, .3, 2.5, .1, 'Kéo ngang trên bàn để xoay cơ, kéo chậm thì xoay tinh hơn.') +
+      sl('push', 'Độ nhạy đẩy cơ thật', s.push, .4, 2.5, .1, 'Dùng khi giữ phím cách hoặc chuột phải rồi đẩy chuột.') +
+      fld('Rung khi chạm bi', seg('s.haptic', ONOFF, s.haptic), 'Chỉ có trên điện thoại hỗ trợ rung.') +
+      fld('Quay chậm bi quyết định', seg('s.slowmo', ONOFF, s.slowmo), 'Khi bi ăn ván sắp rơi vào lỗ.') +
+      fld('Góc nhìn mặc định', seg('s.view', VIEWS.map(v => [v[0], v[1]]), s.view)) +
+      fld('Đường ngắm mặc định', seg('s.assist', ASSIST, s.assist)) +
+      fld('Dữ liệu', '<button class="btn bad" data-act="resetProfile">Xoá hồ sơ và chơi lại từ đầu</button>', 'Tiến trình được lưu trong trình duyệt này.'));
+  };
+
+  const TECH = [
+    ['Cú dừng (stun)', 0, -.18, 'Đánh hơi dưới tâm, vừa đủ để bi cái trượt mà không xoáy lúc chạm. Chạm đầy bi thì bi cái đứng lại; chạm lệch thì nó đi vuông góc với đường bi mục tiêu.'],
+    ['Cule', 0, .42, 'Đánh trên tâm. Bi cái lăn thuận nên sau va chạm vẫn chạy tới theo. Dùng khi cần bi cái đi theo bi mục tiêu hoặc bung cụm.'],
+    ['Trô', 0, -.42, 'Đánh dưới tâm. Bi cái xoáy ngược, chạm xong thì kéo về. Xoáy ngược mòn dần do ma sát nỉ, nên bi mục tiêu càng xa càng phải đánh thấp và mạnh.'],
+    ['Áp phê', .42, 0, 'Đánh lệch trái hoặc phải. Tác dụng rõ nhất khi bi cái chạm băng: áp phê thuận mở góc và chạy nhanh hơn, áp phê nghịch bó góc và chậm lại. Bi cái cũng lệch nhẹ khỏi hướng cơ, đường ngắm đã tính sẵn độ lệch này.'],
+    ['Massé', .4, .1, 'Nâng cán cơ cao (phím E, từ 45 độ) và đánh lệch bên. Bi cái đi cong vòng qua bi cản. Càng dựng cơ, đường cong càng gắt.'],
+    ['Nhảy bi (jump)', 0, .05, 'Nâng cơ 35 đến 60 độ, đánh gần tâm, dứt khoát. Bi cái nảy khỏi mặt đá và bay qua bi cản. Cơ nhảy nhẹ và ngắn giúp dễ hơn.']];
+  UI.keysHtml = () => `<dl class="keys"><dt>Kéo ngang</dt><dd>Xoay cơ. Giữ Shift để xoay rất tinh.</dd><dt>Kéo dọc, lăn chuột</dt><dd>Chỉnh tầm máy quay, phóng to thu nhỏ.</dd><dt>Bấm vào bi</dt><dd>Ngắm nhanh vào bi đó. Bấm lỗ để gọi lỗ.</dd><dt>Thanh lực</dt><dd>Kéo vạch tới mức lực muốn rồi bấm Đánh. Đường ngắm luôn vẽ theo mức lực này. Trong Cài đặt có thể đổi sang kiểu kéo xuống rồi thả.</dd><dt>Phím cách hoặc chuột phải</dt><dd>Giữ, kéo chuột lùi rồi đẩy tới. Đẩy càng nhanh cú càng mạnh.</dd><dt>← →</dt><dd>Xoay cơ 0,05 độ.</dd><dt>↓ ↑, Enter</dt><dd>Thêm lực, bớt lực, đánh. Giữ Shift và lăn chuột cũng chỉnh lực.</dd><dt>W A S D, X</dt><dd>Dời điểm chạm, về tâm bi.</dd><dt>Q, E</dt><dd>Hạ, nâng cán cơ.</dd><dt>Z</dt><dd>Trả hướng cơ về trước lần bấm ngắm nhanh.</dd><dt>C</dt><dd>Xoa lơ.</dd><dt>1 2 3 4, V</dt><dd>Góc nhìn thứ nhất, thứ ba, trên cao, tự do; chuyển vòng.</dd><dt>H</dt><dd>Đổi mức đường ngắm.</dd><dt>F</dt><dd>Tua nhanh khi bi đang chạy.</dd><dt>R</dt><dd>Đánh lại (luyện tập).</dd><dt>Esc</dt><dd>Tạm dừng.</dd></dl>`;
+  UI.guide = function () {
+    const G = B.Rules.GAMES;
+    panel('Hướng dẫn', `<h3 class="grp">Điểm chạm trên bi cái</h3>` + TECH.map(t => `<div class="tech">${spinSvg(t[1], t[2])}<div><h3>${t[0]}</h3><p>${t[3]}</p></div></div>`).join('') +
+      `<p style="padding:14px 0">Vòng đỏ nét đứt là giới hạn: chạm ngoài vòng, hoặc quên xoa lơ, đầu cơ sẽ trượt khỏi bi.</p><h3 class="grp">Điều khiển</h3>${UI.keysHtml()}<h3 class="grp">Luật tóm tắt</h3>` +
+      ['8', '9', '10'].map(k => `<h3 style="font-size:22px;margin:12px 0 4px">${G[k].name}</h3><p>${esc(G[k].desc)}</p>`).join('') +
+      `<h3 style="font-size:22px;margin:16px 0 6px">Luật chung</h3><ul class="law"><li>Cú phá phải làm rơi bi hoặc đẩy ít nhất 4 bi chạm băng.</li><li>Sau khi chạm bi mục tiêu, phải có bi rơi hoặc có bi chạm băng.</li><li>Bi cái rơi lỗ, văng khỏi bàn hoặc chạm sai bi là lỗi: đối thủ được đặt bi cái tự do.</li><li>9 và 10 bi: ngay sau cú phá được đẩy bi (push-out) tới chỗ bất kỳ, đối thủ chọn đánh hay trả lại.</li><li>9 và 10 bi: ba lỗi liên tiếp là thua ván.</li><li>8 bi: ăn bi 8 sai lỗ, quá sớm hoặc kèm lỗi là thua ván.</li></ul>`);
+  };
+
+  // ---------- thanh điều khiển ----------
+  const VIEWS = UI.VIEWS = [['fp', 'Thứ nhất'], ['tp', 'Thứ ba'], ['top', 'Trên cao'], ['free', 'Tự do']];
+  function buildRail() {
+    $('rail').innerHTML = `<div class="ctl" id="ctl">
+      <button class="spinbtn" id="spinBtn" data-act="spin" aria-label="Chọn điểm chạm trên bi cái"><span id="spinMini"></span><span><b id="spinName">Giữa bi</b><small>Kéo chấm xanh, hoặc bấm để phóng to</small></span></button>
+      <div class="el"><label class="cap" for="elev"><span id="elevL">Nâng cơ</span><b id="elevV">0°</b></label><input type="range" id="elev" data-k="elev" min="0" max="85" step="1" value="0"></div>
+      <div class="fi"><span class="cap" id="fineL"><span>Xoay tinh</span><b id="fineV">0,00°</b></span><div class="fine" id="fine" role="slider" tabindex="0" aria-labelledby="fineL" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0"></div></div>
+      <div class="tools"><button class="btn keep" id="bView" data-act="view" title="Đổi góc nhìn (V)">${I.view}<span id="vView">Thứ ba</span><em>Nhìn</em></button><button class="btn keep" id="bAim" data-act="assist" title="Đường ngắm (H)">${I.aim}<span id="vAim">Đầy đủ</span><em>Ngắm</em></button>
+        <button class="btn chk" id="bChalk" data-act="chalk" title="Xoa lơ (C)">${I.chalk}<span>Xoa lơ</span><em>Lơ</em><i id="chalkBar"></i></button><button class="btn" id="bCue" data-act="nextCue" title="Đổi cơ">${I.cue}<span>Đổi cơ</span><em>Cơ</em></button></div></div><div class="alt" id="alt" hidden></div>`;
+    // Kéo thẳng trên bi nhỏ: chấm đi theo ngón nhưng chậm hơn, khỏi phải mở bảng to che bàn
+    const m = $('spinMini'), btn = $('spinBtn'); let sp = null, dragged = false;
+    m.addEventListener('pointerdown', e => { if (btn.disabled) return; dragged = false; const s = H.spinNow(); sp = { x: e.clientX, y: e.clientY, a: s.a, b: s.b }; try { m.setPointerCapture(e.pointerId); } catch (x) { /* */ } });
+    m.addEventListener('pointermove', e => { if (!sp) return; const dx = e.clientX - sp.x, dy = e.clientY - sp.y; if (!dragged && Math.hypot(dx, dy) < 6) return; dragged = true; H.spin(sp.a + dx / 95, sp.b - dy / 95); });
+    m.addEventListener('pointerup', () => { sp = null; }); m.addEventListener('pointercancel', () => { sp = null; });
+    btn.addEventListener('click', e => { if (dragged) { dragged = false; e.stopPropagation(); } });
+    const f = $('fine'); let on = null, x0 = 0;
+    f.addEventListener('pointerdown', e => { on = e.clientX; f.setPointerCapture(e.pointerId); });
+    f.addEventListener('pointermove', e => { if (on == null) return; const d = e.clientX - on; on = e.clientX; x0 += d; f.style.setProperty('--x', x0 % 14 + 'px'); H.fine(d); });
+    f.addEventListener('pointerup', () => { on = null; }); f.addEventListener('pointercancel', () => { on = null; });
+  }
+  // Thanh lực. Vạch ngà = lực dự định (đường ngắm vẽ theo nó). Kiểu 'set': kéo vạch rồi bấm Đánh. Kiểu 'pull': kéo cơ xuống, thả là đánh; chạm để dời vạch.
+  let stroke = 'set';
+  function buildPower() {
+    const el = $('power');
+    el.innerHTML = `<span class="v" id="pwV">0%</span><div class="trk" id="pwT" role="slider" tabindex="0" aria-label="Lực đánh" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="pwI"></i><svg viewBox="0 0 16 300" preserveAspectRatio="none" aria-hidden="true"><g id="pwC"><path d="M5.500 6h5v5h-5z" fill="#7cc0e6"/><path d="M5.500 11h5v7h-5z" fill="#f3ead6"/><path d="M5.500 18h5L12 300H4z" fill="#c99f63"/></g></svg><b id="pwM"></b></div><small id="pwS"></small><button class="btn pri" id="pwGo" data-act="shoot">Đánh</button>`;
+    const T = $('pwT'); let id = null, y0 = 0, mv = false;
+    const val = e => clamp((e.clientY - y0) / (T.clientHeight * 0.86), 0, 1), abs = e => { const r = T.getBoundingClientRect(); return clamp((e.clientY - r.top) / r.height, 0.02, 1); };
+    el.addEventListener('pointerdown', e => { if (id != null || e.target.closest('#pwGo') || !H.power('start', 0)) return; id = e.pointerId; y0 = e.clientY; mv = false; try { el.setPointerCapture(id); } catch (x) { /* */ } if (stroke === 'set') H.power('plan', abs(e)); e.preventDefault(); });
+    el.addEventListener('pointermove', e => { if (e.pointerId !== id) return; if (stroke === 'set') return H.power('plan', abs(e)); if (Math.abs(e.clientY - y0) > 5) mv = true; if (mv) H.power('move', val(e)); });
+    el.addEventListener('pointerup', e => { if (e.pointerId !== id) return; id = null; if (stroke === 'set') return; if (!mv) H.power('plan', abs(e)); else H.power('end', val(e)); });
+    el.addEventListener('pointercancel', e => { if (e.pointerId === id) { id = null; H.power('cancel', 0); } });
+  }
+  UI.setStroke = m => { stroke = m; $('power').classList.toggle('set', m === 'set'); };
+  const txt = (id, s) => { const e = $(id); if (e.textContent !== s) e.textContent = s; };
+  UI.setPower = (plan, drag, spd) => { const p = drag == null ? plan : drag; txt('pwV', Math.round(p * 100) + '%'); $('pwM').style.top = plan * 100 + '%'; $('pwI').style.height = (stroke === 'set' ? plan : drag || 0) * 100 + '%'; $('pwC').setAttribute('transform', `translate(0 ${(drag || 0) * 250})`); $('power').classList.toggle('hot', p > .85); $('pwT').setAttribute('aria-valuenow', Math.round(p * 100)); txt('pwS', f1(spd) + ' m/s'); };
+  UI.setSpin = (a, b, elev) => { $('spinMini').innerHTML = spinSvg(a, b); $('spinBtn').setAttribute('aria-label', 'Điểm chạm trên bi cái: ' + UI.spinName(a, b, elev)); txt('spinName', UI.spinName(a, b, elev)); const p = $('spinPad'); if (p) { p.innerHTML = spinSvg(a, b, true); txt('spinBig', UI.spinName(a, b, elev)); } };
+  UI.setElev = (deg, eff) => { const e = $('elev'); if (+e.value !== deg) e.value = deg; txt('elevV', Math.round(eff) + '°'); const f = eff > 4.5 && eff > deg + 1.5; txt('elevL', f ? 'Vướng, tự nâng' : 'Nâng cơ'); $('elevL').title = f ? 'Cán cơ vướng băng hoặc bi phía sau nên phải nâng ' + Math.round(eff) + '°' : ''; };
+  UI.setDir = d => { const v = ((d * 180 / Math.PI) % 360 + 360) % 360; txt('fineV', f1(v, 2) + '°'); $('fine').setAttribute('aria-valuenow', v.toFixed(2)); };
+  UI.setChalk = c => { $('chalkBar').style.width = c * 100 + '%'; $('bChalk').classList.toggle('low', c < .4); $('bChalk').setAttribute('aria-label', 'Xoa lơ, còn ' + Math.round(c * 100) + '%'); };
+  UI.setView = (v, a) => { txt('vView', (VIEWS.find(x => x[0] === v) || ['', ''])[1]); txt('vAim', a === 'full' ? 'Ngắm đủ' : a === 'short' ? 'Ngắm ngắn' : 'Không ngắm'); $('bAim').setAttribute('aria-label', 'Đường ngắm: ' + $('vAim').textContent); $('bView').setAttribute('aria-label', 'Góc nhìn: ' + $('vView').textContent); };
+  UI.setCueName = n => { $('bCue').title = 'Đổi cơ, đang cầm: ' + n; $('bCue').setAttribute('aria-label', $('bCue').title); };
+  UI.enable = on => { $('rail').classList.toggle('dim', !on); $('power').classList.toggle('dim', !on); if (!on) UI.spinPop(false); $('ctl').querySelectorAll('input,button:not(.keep)').forEach(b => { b.disabled = !on; }); };
+  UI.alt = html => { const on = !!html; $('ctl').hidden = on; $('alt').hidden = !on; $('alt').innerHTML = html || ''; document.body.classList.toggle('alt', on); $('rail').classList.toggle('alt-on', on); if (on) { UI.spinPop(false); $('power').classList.add('dim'); } };
+  UI.spinPop = function (open, a, b, elev) {
+    const el = $('spinpop'); if (open == null) open = el.hidden;
+    if (!open) { el.hidden = true; el.innerHTML = ''; return; }
+    el.hidden = false;
+    el.innerHTML = `<div class="pad" id="spinPad"></div><div class="row"><b class="num" id="spinBig"></b><span class="row"><button class="btn" data-act="spinCenter">Về tâm</button><button class="btn pri" data-act="spin">Xong</button></span></div>`;
+    const pad = $('spinPad'); let on = false;
+    const mv = e => { const r = pad.getBoundingClientRect(), k = r.width / 200 * 94; H.spin((e.clientX - r.left - r.width / 2) / k, -(e.clientY - r.top - r.height / 2) / k); };
+    pad.addEventListener('pointerdown', e => { on = true; pad.setPointerCapture(e.pointerId); mv(e); }); pad.addEventListener('pointermove', e => on && mv(e)); pad.addEventListener('pointerup', () => { on = false; });
+    UI.setSpin(a, b, elev);
+  };
+  UI.MAXO = MAXO;
+
+  // ---------- bảng điểm ----------
+  let hudKey = '';
+  UI.hud = function (d) {
+    const key = JSON.stringify(d); if (key === hudKey) return; hudKey = key;
+    const pause = `<button class="btn sq" data-act="pause" aria-label="Tạm dừng">${I.pause}</button>`, purse = `<span class="purse">${coin}${nf(d.coins)}</span>`;
+    const el = $('top');
+    if (d.task) { el.className = ''; el.innerHTML = `${pause}<div class="task"><h2>${esc(d.task.name)}</h2><p>${esc(d.task.desc)}</p></div>${d.task.stars == null ? '<span></span>' : stars(d.task.stars)}`; return; }
+    const bl = (ids, on) => `<div class="balls">${ids.map(i => `<span class="${on.includes(i) ? '' : 'gone'}">${ball(i)}</span>`).join('')}</div>`;
+    const pl = i => { const p = d.players[i]; return `<div class="pl ${i ? 'r' : ''} ${d.turn === i ? 'on' : ''}"><i class="tip"></i><div class="in"><div class="nm">${esc(p.name)}</div>${p.balls ? bl(p.balls, d.left) : p.sub ? `<div class="balls"><span>${esc(p.sub)}</span></div>` : ''}</div><div class="sc" aria-label="${p.score} ván">${p.score}</div></div>`; };
+    el.className = d.shared ? 'hasmid' : d.players[0].balls ? 'hasgrp' : '';
+    el.innerHTML = `${pause}<div class="board">${pl(0)}<div class="mid"><b>Chạm ${d.raceTo}</b>${d.shared ? bl(d.shared, d.left) : `Ván ${d.rackNo}`}</div>${pl(1)}</div>${purse}`;
+  };
+  let stT = 0;
+  UI.status = function (s, kind, hold) { const e = $('status'); clearTimeout(stT); e.className = kind || ''; e.textContent = s || ''; if (hold) stT = setTimeout(() => { e.textContent = ''; H.statusDone && H.statusDone(); }, hold); };
+  UI.coins = function (label, coins, xp) { const d = document.createElement('div'); d.innerHTML = `${coin}<span>${esc(label)}</span><b class="num">+${nf(coins)}</b>`; if (!coins) d.innerHTML = `<span>${esc(label)}</span><b class="num">+${nf(xp)} KN</b>`; $('coins').append(d); setTimeout(() => d.remove(), 2900); };
+  let ntT = 0;
+  UI.note = function (s) { const e = $('note'); clearTimeout(ntT); e.textContent = s || ''; if (s) ntT = setTimeout(() => { e.textContent = ''; }, 4500); };
+  UI.replayBar = (rates, r) => `<div class="rp"><button class="btn sq" id="rpPlay" data-act="rpPlay" aria-label="Chạy hoặc dừng">${I.pause}</button><input type="range" id="rpT" data-k="rpT" min="0" max="1000" step="1" value="0" aria-label="Vị trí trong cú đánh"><span class="num" id="rpS">0,0 giây</span></div><div class="row"><div class="seg" role="radiogroup" data-k="rpRate" aria-label="Tốc độ xem lại">${rates.map(x => `<button type="button" role="radio" data-v="${x[0]}" aria-checked="${x[0] === r}">${x[1]}</button>`).join('')}</div><button class="btn" data-act="view">${I.view}Đổi góc</button><button class="btn pri" data-act="stopReplay">Thôi xem lại</button></div>`;
+  UI.replayAt = (u, sec, play) => { const e = $('rpT'); if (!e) return; if (document.activeElement !== e || play) e.value = u * 1000; txt('rpS', f1(sec) + ' giây'); const b = $('rpPlay'); if (b._p !== play) { b._p = play; b.innerHTML = play ? I.pause : I.play; } };
+  UI.corner = html => { const c = $('corner'); if (c._h !== html) { c._h = html; c.innerHTML = html; } };
+  UI.callBar = c => `<div class="call"><span class="g">Gọi</span><button data-act="callBall" aria-label="Đổi bi đã gọi, đang gọi bi ${c.ball}">${c.ball ? ball(c.ball) : 'bi?'}</button><button data-act="callPocket" aria-label="Đổi lỗ đã gọi">${c.pocket == null ? 'lỗ?' : pkIcon(c.pocket) + UI.pocketName(c.pocket)}</button><button data-act="callSafe" aria-pressed="${!!c.safety}">Thủ</button></div>`;
+  UI.cbtn = (act, icon, label, on) => `<button class="btn ${on ? 'on' : ''}" data-act="${act}" ${on != null ? `aria-pressed="${!!on}"` : ''}>${I[icon] || ''}<span>${label}</span></button>`;
+  UI.stars = stars; UI.coinIcon = coin;
+  UI.metrics = m => `<div class="met">${m.map(x => `<span>${x[0]} <b>${x[1]}</b></span>`).join('')}</div>`;
+  UI.tray = on => `<div class="tray">${Array.from({ length: 15 }, (_, i) => `<button data-act="toggleBall" data-arg="${i + 1}" class="${on.includes(i + 1) ? 'on' : ''}" aria-pressed="${on.includes(i + 1)}" aria-label="Bi ${i + 1}">${ball(i + 1)}</button>`).join('')}</div>`;
+
+  // ---------- hộp thoại trong trang ----------
+  let dlgRes = null;
+  UI.dialog = function (o) {
+    const d = $('dlg'); if (dlgRes) { const r = dlgRes; dlgRes = null; r(null); } if (d.open) d.close();
+    d.className = o.wide ? 'wide' : '';
+    d.innerHTML = `<div><h2>${esc(o.title)}</h2>${o.html || ''}<div class="foot">${o.buttons.map((b, i) => `<button class="btn ${b.kind || ''}" data-r="${esc(b.id)}" >${esc(b.label)}</button>`).join('')}</div></div>`;
+    if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+    d.scrollTop = 0; d.querySelector('.foot button').focus({ preventScroll: true });
+    const t0 = performance.now(); // phím Esc vừa mở hộp thoại không được đóng luôn nó
+    return new Promise(res => {
+      dlgRes = res;
+      const done = v => { if (dlgRes !== res) return; dlgRes = null; d.close(); res(v); };
+      d.oncancel = e => { e.preventDefault(); if (o.esc !== undefined && performance.now() - t0 > 200) done(o.esc); };
+      d.onclick = e => { const b = e.target.closest('[data-r]'); if (b) { H.sound && H.sound('click'); done(b.dataset.r); } };
+    });
+  };
+  UI.dialogOpen = () => $('dlg').open;
+  UI.closeDialog = () => { const d = $('dlg'); if (dlgRes) { const r = dlgRes; dlgRes = null; r(null); } if (d.open) d.close(); };
+  UI.pauseHtml = s => `${fld('Đường ngắm', seg('assistNow', ASSIST, s.assist))}${fld('Âm lượng', `<input type="range" id="pz-vol" data-k="s.volume" min="0" max="1" step="0.05" value="${s.volume}">`, '', 'pz-vol')}<details style="margin-top:12px"><summary style="min-height:44px;cursor:pointer;font-weight:600;line-height:44px">Xem phím điều khiển</summary>${UI.keysHtml()}</details>`;
+  UI.fatal = function (title, text) { const b = $('boot'); document.body.dataset.screen = 'boot'; b.innerHTML = `<strong style="font-size:44px">${esc(title)}</strong><p style="max-width:46ch">${esc(text)}</p>`; };
+})(globalThis.Bida = globalThis.Bida || {});
