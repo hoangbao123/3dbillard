@@ -207,6 +207,24 @@ head('9c. Hồi quy: cụm bi sát băng (xuyên băng, nổ năng lượng, tre
   ok('độ dời không vượt v x thời gian', far === 0, far); ok('không chồng bi sau cụm (m)', ov < 2e-5, ov.toExponential(1)); ok('step = simulate', mis === 0, mis);
 }
 
+head('9d. Hồi quy: bi bay / vừa đáp sát băng và sát bi, rơi lên mép băng');
+{
+  const r = rng(21), nd = mk([]).noseD, X = T.a - nd, Z = T.b - nd; let pen = 0, ov = 0, jump = 0, bad = 0, n = 0;
+  const watch = (w, vmax) => { w.isMoving(); /* nạp thay đổi từ ngoài vào lõi */ const P = w.S.slice(); let t0 = w._tc; w.simulate(60, { until: w => { const S = w.S, dt = w._tc - t0; t0 = w._tc;
+    for (let i = 0; i < w.n; i++) { if (w.st[i] >= 5) continue; const o = i * 13, near = T.pockets.some(q => Math.hypot(q.x - S[o], q.z - S[o + 2]) < q.r + .09);
+      if (w.st[i] < 4 && !near) pen = Math.max(pen, Math.abs(S[o]) - X, Math.abs(S[o + 2]) - Z);
+      jump = Math.max(jump, Math.hypot(S[o] - P[o], S[o + 2] - P[o + 2]) - vmax * 1.25 * (dt + w.hold[i]));
+      for (let j = 0; j < i; j++) if (w.st[j] < 5) { const q = j * 13; ov = Math.max(ov, 2 * R - Math.hypot(S[o] - S[q], S[o + 1] - S[q + 1], S[o + 2] - S[q + 2])); } }
+    P.set(S); } }); if (w.isMoving()) bad++; n++; };
+  for (let k = 0; k < 500; k++) { // bi mục tiêu cách băng 0-3 bi, cú mạnh: hất nhẹ lên rồi đập băng dội lại ngay
+    const z1 = Z - r() * .06, x1 = (r() - .5) * 1.4, c = r() * 6.283, x0 = x1 + .3 * Math.cos(c), z0 = z1 - .3 * Math.abs(Math.sin(c)); if (Math.abs(x1) < .12 || Math.abs(x0) > 1.1) continue;
+    const w = mk([{ id: 0, x: x0, z: z0 }, { id: 1, x: x1, z: z1 }]); w.strike({ dir: Math.atan2(z1 - z0, x1 - x0) + (r() - .5) * .25, elev: k % 5 ? .03 + r() * .08 : r(), speed: 3 + r() * 8, a: (r() - .5) * .6, b: (r() - .5) * .6, seed: k }); watch(w, Math.sqrt(2 * w.energy() / w.m) + .3); }
+  for (let k = 0; k < 400; k++) { // thả bi từ trên xuống quanh mũi băng, hàm và miệng lỗ
+    const w = mk([{ id: 0, x: 0, z: 0 }]), b = w.getBall(0), q = T.pockets[k % 6]; b.pos.y = .09; b.state = 'air'; const v = r() * 1.5, c = r() * 6.283;
+    if (k % 2) { b.pos.x = q.x + (r() - .5) * .16; b.pos.z = q.z + (r() - .5) * .16; } else { b.pos.x = (r() - .5) * 2; b.pos.z = (T.b + (r() - .5) * .05) * (r() < .5 ? 1 : -1); } b.vel.x = v * Math.cos(c); b.vel.z = v * Math.sin(c); watch(w, v + 1.6); }
+  ok('lún băng tối đa < 1 mm', pen < .001, (pen * 1000).toFixed(2) + ' mm, ' + n + ' cú'); ok('chồng bi tối đa < 1 mm', ov < .001, (ov * 1000).toFixed(2) + ' mm'); ok('không bị đẩy ngang quá v x t', jump < .001, (jump * 1000).toFixed(2) + ' mm'); ok('luôn dừng', bad === 0, bad);
+}
+
 head('10. Tất định, step = simulate, clone');
 {
   const start = () => { const w = mk(rack(15, 3)); w.strike({ dir: Math.atan2(-.12, T.footX + .75), elev: .05, speed: 7, a: .1, b: 0, seed: 1 }); return w; };

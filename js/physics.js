@@ -406,7 +406,7 @@
   // Kết thúc ngay khi không còn cặp nào nén. Thời gian đã tiêu ghi vào hold[]: bi trong cụm đứng chờ đúng chừng đó, nên độ dời luôn là v*t thật.
   // Băng cũng là một tiếp xúc trong cụm: cao su mềm hơn bi nhiều (chạm ~6 ms so với 0.25 ms) nên trong lúc bi còn bị bi khác nén
   // nó chỉ lún vào băng (tối đa JAM), vừa hết nén thì nhận trọn xung băng Mathavan.
-  const HX = new Float64Array(64 * 3), HV = new Float64Array(64 * 6), HP = new Float64Array(64 * 3), HS = new Uint8Array(64), SQ = new Uint8Array(64), JAM = 0.0012, F = new Float64Array(64 * 6);
+  const HX = new Float64Array(64 * 3), HV = new Float64Array(64 * 6), HP = new Float64Array(64 * 3), HS = new Uint8Array(64), SQ = new Uint8Array(64), JAM = 0.0008, F = new Float64Array(64 * 6);
   const KD = new Float64Array(1024), KI = new Int32Array(1024), KJ = new Int32Array(1024), KV = new Float64Array(1024), KO = new Int32Array(1024);
   P._hertz = function (i0, j0) {
     const S = this.S, R = this.R, p = this.params, m = this.m;
@@ -593,7 +593,11 @@
         const p = c.pts[k], q = c.pts[(k + 1) % 4], cr = (q.x - p.x) * (z - p.z) - (q.z - p.z) * (x - p.x);
         if (sg === 0) sg = cr; else if (cr * sg < 0) { inside = false; break; }
       }
-      if (inside) return t.railTop;
+      if (inside) { // mặt cao su dốc thoải từ mũi băng (noseH) lên mặt gỗ (railTop) trong 1 cm đầu
+        let d = 0.01;
+        for (let k = 0; k < 3; k++) { const p = c.pts[k], q = c.pts[k + 1], L = Math.hypot(q.x - p.x, q.z - p.z); d = min(d, abs((q.x - p.x) * (z - p.z) - (q.z - p.z) * (x - p.x)) / L); }
+        return t.noseH + (t.railTop - t.noseH) * d / 0.01;
+      }
     }
     return 0;
   };
@@ -609,7 +613,8 @@
       let u = (x - s.x1) * s.tx + (z - s.z1) * s.tz; const end = u <= 0 || u >= s.len;
       u = u < 0 ? 0 : u > s.len ? s.len : u;
       const cx = x - (s.x1 + s.tx * u), cz = z - (s.z1 + s.tz * u), d = sqrt(cx * cx + cz * cz), side = cx * s.nx + cz * s.nz;
-      if (d < best && side > (end ? -0.004 : -0.012)) {
+      // tâm đã qua mũi băng ở phía trên: mặt băng đỡ (xem _floor), không đẩy ngang nữa
+      if (d < best && side > (end ? -0.004 : -0.012) && (side > 0 || hh > 0)) {
         best = d; hit = true; NS.seg = s; NS.jaw = s.kind === 'jaw' || end;
         if (side > 0 && d > 1e-6) { NS.x = cx / d; NS.z = cz / d; } else { NS.x = s.nx; NS.z = s.nz; }
       }
@@ -626,6 +631,7 @@
       S[o + PX] += S[o + VX] * h; S[o + PZ] += S[o + VZ] * h;
       S[o + PY] += S[o + VY] * h - 0.5 * p.g * h * h; S[o + VY] -= p.g * h;
       if (!this._noQ) this._rotate(o, S[o + WX], S[o + WY], S[o + WZ], h);
+      const cap = v * h + 2e-4; // mọi phép đẩy ra khỏi vật cản không vượt quãng vừa đi
       const T = this._now + (dt - left);
       const x = S[o], z = S[o + 2];
       // 1) lỗ
@@ -635,17 +641,17 @@
         const y = S[o + PY], back = rx * hole.ox + rz * hole.oz > -0.28;
         let hit = 0;
         if (y < R) this.st[i] = FALL;
-        if (y < 0 || (back && y < t.railTop + 0.3 * R)) {
+        if (y < 0 || (back && y < t.railTop)) {
           const pen = rho + R - hole.r;
           if (pen > 0) {
             const k = y < -0.5 * R ? 0 : p.linerTilt, l = 1 / sqrt(1 + k * k);
             hit = this._static(o, -rx * l, -k * l, -rz * l, p.eLiner, p.muLiner);
-            S[o] -= rx * pen; S[o + 2] -= rz * pen;
+            const q = min(pen, cap); S[o] -= rx * q; S[o + 2] -= rz * q;
           }
-        } else if (y < R) {
-          const ex = rho - hole.r, d = sqrt(ex * ex + y * y);
+        } else if (y < R || back) { // mép đá phía trước (cao 0) hoặc miệng lót phía sau (cao railTop)
+          const ey = back ? y - t.railTop : y, ex = rho - hole.r, d = sqrt(ex * ex + ey * ey);
           if (d < R) {
-            const nx = rx * ex / d, nz = rz * ex / d, ny = y / d, pen = R - d;
+            const nx = rx * ex / d, nz = rz * ex / d, ny = ey / d, pen = min(R - d, cap);
             hit = this._static(o, nx, ny, nz, p.eRim, p.muRim);
             S[o] += nx * pen; S[o + 1] += ny * pen; S[o + 2] += nz * pen;
             // cân bằng không bền ngay trên mép: đẩy nhẹ vào trong để không treo mãi
@@ -680,7 +686,7 @@
             this.st[i] = AIR;
           } else if (S[o + PY] > t.noseH) {
             const vh = this._static(o, 0, 1, 0, p.eRail, p.muRail);
-            S[o + PY] += pen;
+            S[o + PY] += min(pen, cap);
             if (vh > 0.15) this._emit({ t: T, type: 'bounce', ball: this._id(i), v: vh });
             this.railT[i] += h;
             const k = max(0, 1 - 0.8 * h); S[o + VX] *= k; S[o + VZ] *= k;
@@ -698,10 +704,11 @@
         if (this._nose(S[o], y, S[o + 2])) {
           this._now = T;
           const s0 = this.st[i];
-          const bx = NS.x, bz = NS.z, pen = NS.pen;
+          const bx = NS.x, bz = NS.z, dh = sqrt(R * R - hh * hh), dn = dh - NS.pen, d3 = sqrt(dn * dn + hh * hh);
           this._cushion(i, bx, bz, NS.seg, NS.jaw);
           this.st[i] = s0;
-          S[o] += bx * pen; S[o + 2] += bz * pen;
+          // đẩy theo pháp tuyến 3D: bi rơi lên mép băng được nâng lên chứ không bị hất ngang
+          if (d3 > 1e-6) { const q = min(R - d3, cap) / d3; S[o] += bx * dn * q; S[o + 2] += bz * dn * q; S[o + 1] -= hh * q; }
           this._now = T - (dt - left);
         }
       }
@@ -720,6 +727,13 @@
       // bi vừa ra khỏi cụm còn nợ thời gian: chia bước tại lúc hết nợ để quét vẫn chính xác
       let lim = rem;
       for (let i = 0; i < n; i++) if (hold[i] > 0) { if (hold[i] < 1e-12 || st[i] === REST || st[i] >= POCKETED) hold[i] = 0; else if (hold[i] < lim) lim = hold[i]; }
+      // bi bay: dừng đúng lúc đáp nỉ; trong tầm mũi băng / lỗ thì đi từng đoạn <= 0.7 mm. Nhờ vậy quét bi-bi và băng luôn thấy hết
+      for (let i = 0; i < n; i++) { // (kể cả bi vừa bị hất lên giữa bước)
+        if (st[i] !== AIR && st[i] !== FALL || hold[i] > 0) continue;
+        const o = i * N, y = S[o + 1], vy = S[o + VY], v = sqrt(S[o + VX] * S[o + VX] + vy * vy + S[o + VZ] * S[o + VZ]) + 0.01, go = v * lim + R + 0.001;
+        if (y > R) { const q = vy + sqrt(vy * vy + 2 * this.params.g * (y - R)), t = q / this.params.g + 1e-9; if (t < lim) lim = max(t, 1e-6); }
+        if (y > -R && y < table.railTop + go && (abs(S[o]) > table.a - go || abs(S[o + 2]) > table.b - go)) lim = min(lim, max(0.0007 / v, 2e-6));
+      }
       let tb = lim, kind = 0, ci = 0, cj = 0, cseg = null, cnx = 0, cnz = 0, cjaw = false;
       let nm = 0;
       for (let i = 0; i < n; i++) {

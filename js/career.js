@@ -30,7 +30,7 @@
     { id: 'phacarbon', name: 'Sấm Đêm Carbon (cơ phá)', price: 6000, level: 8, kind: 'break', mass: 0.530, squirt: 1.1, tipFriction: 0.52, eff: 0.88, maxSpeed: 12.5,
       desc: 'Nhẹ và cứng, vung nhanh nhất cửa hàng. Phá tung bàn, lỡ lệch tâm cũng ít chệch hướng.', look: look('#17191c', '#3d1f66', '#121212', '#241040', '#a9b4c4', '#e8dfc8') },
     { id: 'nhay', name: 'Châu Chấu (cơ nhảy)', price: 700, level: 3, kind: 'jump', mass: 0.250, squirt: 1.6, tipFriction: 0.50, eff: 0.87, maxSpeed: 9.0,
-      desc: 'Cơ ngắn, rất nhẹ, đầu cứng: bật lên kịp trước khi bi nảy nên nhảy dễ. Đánh thường thì yếu.', look: look('#e8d3a0', '#2f6b33', '#2f6b33', '#1f4722', '#d6d6d6', '#d9cfb4') }
+      desc: 'Cơ ngắn, rất nhẹ, đầu cứng: bật lên kịp trước khi bi nảy nên nhảy dễ. Đánh thường thì yếu. Nên nâng cơ từ 40 độ.', look: look('#e8d3a0', '#2f6b33', '#2f6b33', '#1f4722', '#d6d6d6', '#d9cfb4') }
   ];
 
   const CLOTHS = [
