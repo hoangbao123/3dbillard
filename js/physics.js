@@ -101,7 +101,7 @@
   };
 
   P._alloc = function (n) {
-    this.n = n;
+    this.n = n; this._ri = -1; this._reach = 0; // bi cái đang theo dõi (chỉ số, -1 là thôi) và x xa nhất trước chạm đầu
     this.S = new Float64Array(n * N);     // trạng thái lõi tại _tc
     this.S0 = new Float64Array(n * N);    // trạng thái lõi ở bước trước (để nội suy hình)
     this.V = new Float64Array(n * N);     // giá trị đã chép ra ball lần cuối (nhận biết sửa từ ngoài)
@@ -226,7 +226,7 @@
     this.events = []; this._quiet = false; this._noQ = false;
     if (this.n !== o.n) { this.time = o._tc; this._alloc(o.n); }
     this.S.set(o.S); this.st.set(o.st); this.pk.set(o.pk); this.railT.set(o.railT); this.hold.set(o.hold);
-    this.time = this._tc = this._tp = o._tc;
+    this.time = this._tc = this._tp = o._tc; this._ri = o._ri; this._reach = o._reach;
   };
 
   // ---------- chuyển động trên nỉ ----------
@@ -380,8 +380,9 @@
     if (v < 0.01) { // ép nhau liên tục: đừng xả sự kiện
       for (let k = this.events.length - 1; k >= 0 && this._now - this.events[k].t < 0.1; k--) { const e = this.events[k]; if (e.type === 'ball' && e.a === this._id(i) && e.b === this._id(j)) return; }
     }
-    const a = i * N, b = j * N;
-    this.events.push({ t: this._now, type: 'ball', a: this._id(i), b: this._id(j), v, x: (S[a] + S[b]) / 2, y: (S[a + 1] + S[b + 1]) / 2, z: (S[a + 2] + S[b + 2]) / 2 });
+    const a = i * N, b = j * N, e = { t: this._now, type: 'ball', a: this._id(i), b: this._id(j), v, x: (S[a] + S[b]) / 2, y: (S[a + 1] + S[b + 1]) / 2, z: (S[a + 2] + S[b + 2]) / 2 };
+    if (i === this._ri) { e.reachX = max(this._reach, S[a]); this._ri = -1; } // chạm đầu của bi cái: tâm bi đã đi xa nhất tới đâu theo x (luật vạch)
+    this.events.push(e);
   };
 
   // Cụm bi dính nhau: gom các bi nối với i hoặc j bằng khe < clusterGap
@@ -718,6 +719,7 @@
   // ---------- vòng lặp lõi ----------
   P._coreStep = function () {
     const { S, st, E, n, segs, holes, table, mvl, hold } = this, R = this.R, D2 = 4 * R * R;
+    if (this._ri >= 0 && S[this._ri * N] > this._reach) this._reach = S[this._ri * N];
     let air = false;
     for (let i = 0; i < n; i++) if (st[i] === AIR || st[i] === FALL) { air = true; break; }
     const h = air ? H / 2 : H, t0 = this._tc;
@@ -943,7 +945,7 @@
     this._read();
     const i = this._index(0);
     if (i < 0 || this.st[i] >= POCKETED) return { miscue: false, ballSpeed: 0, squirt: 0 };
-    this._tc = this._tp = this._now = this.time;
+    this._tc = this._tp = this._now = this.time; this._ri = i; this._reach = this.S[i * N];
     const keep = this.events; this.events = [];
     const r = this._strikeCore(i, shot, true), late = this.events; this.events = keep;
     this._emit({ t: this.time, type: 'cue', speed: shot.speed, miscue: r.miscue, a: shot.a || 0, b: shot.b || 0, x: r.x, y: r.y, z: r.z });

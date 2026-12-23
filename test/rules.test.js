@@ -256,13 +256,27 @@ test('chạm băng ngay trong vạch rồi chạm bi trong vạch vẫn là lỗ
     assert.equal(o.foul ? o.foul.code : null, foul ? 'kitchen' : null);
   }
 });
-test('bế tắc: mỗi bên 3 lượt không có bi rơi thì được xếp lại, người phá cũ phá lại, không tính ván', () => {
+test('bế tắc: mỗi bên 5 lượt hợp lệ không có bi rơi thì được xếp lại, người phá cũ phá lại, không tính ván', () => {
   for (const game of ['8', '9', '10']) {
     let { g, w } = played(game, [1, 2, +game]); g.score = [1, 0]; const safe = () => ev(g, w, { hit: 1, rails: [1] }, { call: { safety: true } });
-    for (let i = 0; i < 5; i++) { safe(); assert(!g.canRerack && g.rerackStalemate(w) === null); }
+    for (let i = 0; i < 9; i++) { safe(); assert(!g.canRerack && g.rerackStalemate(w) === null); }
     g = R.restore(JSON.parse(JSON.stringify(g.serialize()))); safe(); assert(g.canRerack); const no = g.rackNo, br = g.breaker, o = g.rerackStalemate(w);
     assert(o.rerack && g.phase === 'break' && g.turn === br && g.breaker === br && g.rackNo === no && !g.canRerack && g.ballInHand === 'kitchen'); assert.deepEqual(g.score, [1, 0]); assert.equal(w.balls.length, all[game].length + 1);
   }
-  const { g, w } = played('9', [1, 2, 3, 9]); for (let i = 0; i < 6; i++) ev(g, w, { hit: 1, rails: [1] }); assert(g.canRerack); ev(g, w, { hit: 1, pots: { 2: 0 } }); assert(!g.canRerack);
+  const { g, w } = played('9', [1, 2, 3, 9]); for (let i = 0; i < 10; i++) ev(g, w, { hit: 1, rails: [1] }); assert(g.canRerack); ev(g, w, { hit: 1, pots: { 2: 0 } }); assert(!g.canRerack);
+});
+test('bế tắc: cú lỗi và đẩy bi không được cộng, cũng không xóa chuỗi; ván lưu cũ vẫn nạp', () => {
+  const { g, w } = played('9', [1, 2, 3, 9]), safe = () => ev(g, w, { hit: 1, rails: [1] });
+  for (let i = 0; i < 20; i++) { ev(g, w, i % 2 ? { hit: 1 } : {}); g.fouls = [0, 0]; } assert.deepEqual(g.dry, [0, 0]); assert(!g.canRerack); // chỉ toàn lỗi
+  for (let i = 0; i < 8; i++) safe(); assert.deepEqual(g.dry, [4, 4]);
+  ev(g, w, {}); assert.deepEqual(g.dry, [4, 4]); ev(g, w, { hit: 1 }); assert.deepEqual(g.dry, [4, 4]); safe(); safe(); assert(g.canRerack);
+  const h = played('9', [1, 2, 3, 9]).g; h.canPushOut = true; h.evaluate(w, shot(w, {}), { pushOut: true }); assert.deepEqual(h.dry, [0, 0]);
+  const s = g.serialize(); s.dry = [3, 3]; assert(!R.restore(s).canRerack); delete s.dry; assert.deepEqual(R.restore(s).dry, [0, 0]);
+});
+test('luật vạch: đường cong ra khỏi vạch rồi quay về không chạm băng (reachX) thì hợp lệ, chưa ra thì lỗi', () => {
+  for (const [reachX, foul] of [[T.headX + 0.01, false], [T.headX, true], [T.headX - 0.05, true], [undefined, true]]) {
+    const { g, w } = played('8', [1, 8, 9]); g._hand('kitchen'); g.ballInHand = null; w.getBall(1).pos.x = -1; const before = R.snapshot(w), e = shot(w, { hit: 1, hx: -0.98, rails: [1] });
+    e[1].reachX = reachX; assert.equal((g.evaluate(w, e, { before }).foul || {}).code, foul ? 'kitchen' : undefined, String(reachX));
+  }
 });
 console.log('rules: ' + n + ' bài test đạt');

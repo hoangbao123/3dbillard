@@ -264,5 +264,11 @@ head('12. Predict');
   ok('không đụng thế giới gốc', !w.isMoving() && w.events.length === 0);
   const q = w.predict({ dir: Math.PI, elev: .05, speed: 3, a: 0, b: 0 }); ok('kick: băng trước', q.cushionFirst && q.cue.length >= 3);
 }
+head('13. Điểm xa nhất trước chạm đầu (luật vạch)');
+{
+  const w = mk([{ id: 0, x: -.8, z: 0 }, { id: 1, x: -1, z: .2 }, { id: 2, x: -.3, z: 0 }]);
+  w.strike({ dir: 0, elev: .04, speed: 2, a: 0, b: 0 }); const c = w.clone(), e = w.simulate(20).filter(q => q.type === 'ball' && q.a === 0), f = c.simulate(20).find(q => q.type === 'ball' && q.a === 0);
+  near('reachX là chỗ bi cái lúc chạm', e[0].reachX, -.3 - 2 * R - 1e-3, -.3 - 2 * R + 1e-3, 5); ok('bản sao cho cùng số, chỉ có ở lần chạm đầu', f.reachX === e[0].reachX && e.slice(1).every(q => q.reachX === undefined));
+}
 console.log(`\n${count - fail}/${count} đạt`);
 process.exit(fail ? 1 : 0);

@@ -466,8 +466,19 @@
     return D.options[0].id;
   }
 
-  // Máy đồng ý xếp lại khi cả hai đã bế tắc (mỗi bên >= 3 lượt liên tiếp không có bi rơi)
-  function agreeRerack(world, g) { return !!g.canRerack; }
+  // Máy đồng ý xếp lại khi bàn bế tắc thật (g.canRerack), trừ khi nó còn ít bi hơn (8 bi) hoặc bi của nó đang có cú ăn rõ.
+  const CLEAR = { sigma: 0.0054, p: 0.7 }; // "rõ": tay khá ăn được từ 70%; dùng chung mọi trình để máy yếu không bỏ phí cú dễ
+  function agreeRerack(world, g) {
+    if (!g.canRerack) return false;
+    const opp = 1 - g.turn, me = g.players[opp].ai != null ? opp : g.turn, balls = layout(world), ids = balls.map(b => b.id);
+    if (g.game === '8' && g.groups[me]) {
+      const left = k => ids.filter(i => B.Rules.groupOf(i) === g.groups[k]).length;
+      if (left(me) < left(1 - me)) return false;
+    }
+    if (g.ballInHand) return me !== g.turn; // đang cầm bi cái trên tay thì không xếp lại
+    const c = world.getBall(0), t = g._targets(ids, me);
+    return !listPots(world.table, balls, c.pos.x, c.pos.z, t, t, CLEAR.sigma, false).some(q => q.p >= CLEAR.p);
+  }
 
   B.AI = { agreeRerack, LEVELS, levelOf, think, decide, minElev, listPots, fallback };
 })(globalThis.Bida = globalThis.Bida || {});

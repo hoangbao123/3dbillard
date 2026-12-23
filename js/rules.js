@@ -62,7 +62,9 @@
   function analyze(world, events, before) {
     const A = { first: null, firsts: [], tHit: Infinity, potted: [], off: [], cueScratch: false, cueOff: false, rail: false, driven: 0,
       cueRailsBefore: 0, cueRails: 0, cue: null, miscue: false, pots: [], reach: -Infinity };
-    A.crossed = line => A.reach >= line; // bi cái đã qua vạch trước va chạm đầu chưa: điểm xa nhất là các lần chạm băng
+    // Bi cái đã qua vạch trước va chạm đầu chưa: xét điểm xa nhất đã biết của tâm bi. Nguồn: các lần chạm băng, và `reachX` trên sự kiện
+    // 'ball' đầu tiên của bi cái (x lớn nhất của tâm bi từ lúc đánh, physics.js cấp) để thấy cả đường cong massé không chạm băng.
+    A.crossed = line => A.reach > line + 1e-6;
     const frozen = {};
     if (before && world.table) {
       const T = world.table, e = 0.0004;
@@ -74,7 +76,7 @@
       else if (e.type === 'ball') {
         if (e.a === 0 || e.b === 0) {
           const o = e.a === 0 ? e.b : e.a;
-          if (A.first === null) { A.first = o; A.firsts.push(o); A.tHit = e.t; A.hitEvent = e; }
+          if (A.first === null) { A.first = o; A.firsts.push(o); A.tHit = e.t; A.hitEvent = e; if (typeof e.reachX === 'number') A.reach = Math.max(A.reach, e.reachX); }
           else if (e.t - A.tHit < 1e-6 && A.firsts.indexOf(o) < 0) A.firsts.push(o);
           if (!hitBy[o]) hitBy[o] = 'cue';
         } else {
@@ -167,7 +169,7 @@
       this.fouls = [0, 0];
       this.ballInHand = 'kitchen';
       this.kitchenShot = false; // sau phá: cú này phải ra khỏi vạch đầu bàn trước. Giữ tới khi evaluate xong, dù ballInHand đã tắt
-      this.dry = [0, 0];        // số lượt liên tiếp mỗi bên không có bi nào rơi (xét thế bế tắc)
+      this.dry = [0, 0];        // số lượt hợp lệ liên tiếp mỗi bên không có bi nào rơi (xét thế bế tắc)
       this.canPushOut = false;
       this.needsCall = false;
       this.winner = null;
@@ -303,7 +305,9 @@
 
       // ---- Phán quyết ----
       this._hand(null); this.canPushOut = false;
-      if (A.potted.length || A.off.length) this.dry = [0, 0]; else if (!isBreak) this.dry[p]++;
+      // Bế tắc là cả hai chơi đúng luật mà bàn không nhúc nhích. Cú lỗi và đẩy bi không được cộng (đánh kém không phải bế tắc),
+      // nhưng cũng không xóa chuỗi: nếu xóa, một lần lỡ tay hay cố ý lỗi giữa cuộc đấu thủ sẽ bắt đếm lại từ đầu dù thế bi vẫn y nguyên.
+      if (A.potted.length || A.off.length) this.dry = [0, 0]; else if (!isBreak && !foul && !pushOut) this.dry[p]++;
       if (foul) this.fouls[p]++; else if (!pushOut) this.fouls[p] = 0;
       const lostMoney = A.potted.indexOf(money) >= 0 || A.off.indexOf(money) >= 0;
       const pottedText = A.potted.length ? 'bi ' + A.potted.join(', ') : '';
@@ -456,8 +460,8 @@
       if (world && world.setBalls) world.setBalls(rack(this.game, world.table));
       out.message = 'Xếp lại bi. ' + this._name(who) + ' phá.';
     },
-    // Bế tắc: cả hai bên đã qua ít nhất 3 lượt liên tiếp mà không có bi nào rơi. Khi đó hai bên có thể đồng ý xếp lại.
-    get canRerack() { return this.phase === 'play' && Math.min(this.dry[0], this.dry[1]) >= 3; },
+    // Bế tắc: mỗi bên đã qua ít nhất 5 lượt hợp lệ liên tiếp mà không có bi nào rơi. Khi đó hai bên có thể đồng ý xếp lại.
+    get canRerack() { return this.phase === 'play' && Math.min(this.dry[0], this.dry[1]) >= 5; },
     // Gọi khi CẢ HAI đã đồng ý. Ván không tính, người phá ban đầu phá lại. Trả về null nếu chưa phải thế bế tắc.
     rerackStalemate(world) {
       if (!this.canRerack) return null;

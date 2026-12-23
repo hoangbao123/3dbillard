@@ -34,6 +34,7 @@ world.strike(shot) -> { miscue, ballSpeed, squirt }   // đánh bi cái, phát e
      cue = { mass, squirt, tipFriction, eff }  // xem career.js; chalk 0..1
 world.step(dt)                           // tiến dt giây thật; bên trong tự chia bước con, bắt đúng thời điểm va chạm; tất định
 world.isMoving(); world.drainEvents() -> [event]; world.events // tích luỹ tới khi drain
+  // sự kiện 'ball' đầu tiên của bi cái sau mỗi strike có thêm reachX: x lớn nhất của tâm bi cái từ lúc đánh tới lúc chạm (luật vạch)
 world.clone()                            // độc lập, không chép event
 world.simulate(maxT=20, opts?) -> events // chạy nhanh tới khi đứng yên (cho AI): mục tiêu < 15 ms/cú thường
 world.predict(shot, opts?) -> { cue:[{x,z}..], hit:null|{ballId, x, z /*bi ma*/, cut}, obj:[{x,z}..], cueAfter:[{x,z}..] , cushionFirst }

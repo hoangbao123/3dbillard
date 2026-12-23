@@ -1,7 +1,7 @@
-// node test/ai.test.js [số ván mỗi cặp] : AI thật + physics thật. Mất khoảng 1–2 phút.
+// node test/ai.test.js [số ván mỗi cặp] : AI thật + physics thật. Mất khoảng 2 phút trên máy 4 nhân.
 'use strict';
 for (const f of ['table', 'physics', 'rules', 'career', 'ai']) require('../js/' + f + '.js');
-const assert = require('assert'), B = globalThis.Bida, RACKS = +process.argv[2] || 6;
+const assert = require('assert'), B = globalThis.Bida, RACKS = +process.argv[2] || 12;
 function rngOf(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const okShot = r => { for (const k of ['dir', 'elev', 'speed', 'a', 'b']) assert(isFinite(r.shot[k]), k); assert(r.shot.speed > 0 && r.shot.speed <= 13 && r.shot.elev >= 0 && r.shot.elev < 1.5 && Math.hypot(r.shot.a, r.shot.b) < 0.75 && r.desc); };
 
@@ -27,6 +27,20 @@ async function match(game, a, b, race, seed) {
     assert.equal(w.balls.filter(b => b.id && b.state !== 'pocketed' && b.state !== 'off').length > 0 || g.phase !== 'play', true);
   }
   return { w: g.matchWinner, st };
+}
+
+// Các ván so trình chạy song song trên nhiều luồng cho nhanh; kết quả không phụ thuộc thứ tự.
+const TH = require('worker_threads');
+if (!TH.isMainThread) {
+  TH.parentPort.on('message', async j => { if (!j) return process.exit(0); try { const r = await match(...j.args); TH.parentPort.postMessage({ i: j.i, r }); } catch (e) { TH.parentPort.postMessage({ i: j.i, err: e.stack }); } });
+  return;
+}
+function runAll(jobs) {
+  const res = []; let next = 0, done = 0;
+  return new Promise((ok, bad) => { for (let k = Math.max(1, Math.min(4, require('os').cpus().length, jobs.length)); k--;) {
+    const wk = new TH.Worker(__filename), go = () => wk.postMessage(next < jobs.length ? { i: next, args: jobs[next++] } : null);
+    wk.on('error', bad); wk.on('message', m => { if (m.err) return bad(new Error(m.err)); res[m.i] = m.r; go(); if (++done === jobs.length) ok(res); }); go();
+  } });
 }
 
 (async () => {
@@ -69,7 +83,14 @@ async function match(game, a, b, race, seed) {
   let rail = 0; for (let i = 0; i < 6; i++) { const r = await B.AI.think(wr, G('9'), 'vodich', { rng: rngOf(i) }), c = wr.clone(); c.strike(r.shot); if (c.simulate(20).some(e => e.type === 'pocket' && e.ball === 9)) rail++; }
   console.log('ăn bi dính băng: ' + rail + '/6'); assert(rail >= 4);
 
-  { const g = G('9'); assert(!B.AI.agreeRerack(wr, g)); g.dry = [3, 2]; assert(!B.AI.agreeRerack(wr, g)); g.dry = [3, 3]; assert(B.AI.agreeRerack(wr, g)); }
+  { // Xếp lại: chỉ khi bế tắc thật, máy không còn ít bi hơn và không có cú ăn rõ. Người là 0 (tới lượt), máy là 1.
+    const at = (balls, over) => { const c = B.Physics.createWorld({ table: T }); c.setBalls(balls); const g = G(over.game || '8', Object.assign({ turn: 0, dry: [5, 5], groups: ['solid', 'stripe'] }, over)); g.players[0].ai = null; return B.AI.agreeRerack(c, g); };
+    const wall = [{ id: 0, x: 0, z: 0 }].concat([1, 2, 3, 4, 5, 6, 7].map((id, i) => ({ id, x: 0.075 * Math.cos(i * 0.898), z: 0.075 * Math.sin(i * 0.898) }))), far = [9, 10, 11, 12, 13, 14, 15].map((id, i) => ({ id, x: 0.5 + 0.07 * i, z: 0.3 })), e8 = [{ id: 8, x: -0.9, z: 0.3 }];
+    assert(at(wall.concat(far, e8), {})); assert(!at(wall.concat(far, e8), { dry: [5, 4] }));
+    assert(!at(wall.concat(far.slice(1), e8), {}), 'còn ít bi hơn'); assert(!at(wall.concat(e8), {}), 'chỉ còn bi 8');
+    const open = [{ id: 0, x: 0.6, z: 0 }, { id: 9, x: 0.9, z: 0.28 }, { id: 1, x: -0.9, z: 0 }, { id: 8, x: -0.5, z: 0.3 }]; assert(!at(open, {}), 'có cú ăn rõ');
+    assert(at(open, { ballInHand: 'anywhere' }) && !at(open, { ballInHand: 'anywhere', turn: 1 }));
+  }
 
   // Dự phòng khi vật lý lỗi
   const bad = B.Physics.createWorld({ table: T }); bad.setBalls([{ id: 0, x: 0, z: 0 }, { id: 9, x: 0.5, z: 0 }]); bad.clone = () => { throw new Error('giả lỗi'); }; const warn = console.warn; console.warn = () => {};
@@ -77,10 +98,12 @@ async function match(game, a, b, race, seed) {
 
   // Trình cao thắng nhiều hơn ở cả ba thể loại
   const tot = {}, pot = {}; let max = 0, ms = 0, shots = 0;
+  const jobs = []; for (const game of ['8', '9', '10']) for (const [lo, hi] of [['tap', 'kha'], ['kha', 'vodich']]) for (let i = 0; i < RACKS; i++) jobs.push([game, i >> 1 & 1 ? hi : lo, i >> 1 & 1 ? lo : hi, 1, 100 + i]);
+  const res = await runAll(jobs); let at = 0;
   for (const game of ['8', '9', '10']) for (const [lo, hi] of [['tap', 'kha'], ['kha', 'vodich']]) {
     let win = 0;
     for (let i = 0; i < RACKS; i++) {
-      const sw = i >> 1 & 1, r = await match(game, sw ? hi : lo, sw ? lo : hi, 1, 100 + i), k = sw ? 0 : 1; if (r.w === k) win++;
+      const sw = i >> 1 & 1, r = res[at++], k = sw ? 0 : 1; if (r.w === k) win++;
       for (const [l, j] of [[hi, k], [lo, 1 - k]]) { pot[l] = pot[l] || [0, 0]; pot[l][0] += r.st.made[j]; pot[l][1] += r.st.att[j]; }
       max = Math.max(max, r.st.max); ms += r.st.ms; shots += r.st.shots;
     }
@@ -88,7 +111,7 @@ async function match(game, a, b, race, seed) {
   }
   for (const l in pot) { pot[l] = pot[l][0] / pot[l][1]; console.log('tỉ lệ ăn bi ' + l + ': ' + (100 * pot[l]).toFixed(0) + '%'); }
   console.log('nghĩ trung bình ' + (ms / shots).toFixed(0) + ' ms, lâu nhất ' + max.toFixed(0) + ' ms');
-  for (const l in tot) assert(tot[l] >= RACKS * 3 * 0.5, l + ' thắng quá ít: ' + tot[l]); // tỉ lệ thật ~79% (160 ván); 18 ván mẫu nên ngưỡng phải nới
+  for (const l in tot) assert(tot[l] >= Math.ceil(RACKS * 3 * 22 / 36), l + ' thắng quá ít: ' + tot[l]); // mặc định 36 ván mỗi cặp, cần >= 22; hai trình ngang nhau chỉ qua được khoảng 12%
   assert(pot.tap < pot.kha && pot.kha < pot.vodich && pot.vodich > 0.85 && pot.tap < 0.5); assert(max < 2500);
   const m = await match('9', 'tinh', 'tinh', 3, 5); console.log('trận chạm 3 trọn vẹn: ' + m.st.shots + ' cú');
   console.log('ai: đạt');
