@@ -31,12 +31,12 @@ function tune(d) {
   if (o) { const p = T.pockets[pid], u = Math.atan2(p.aimZ - o.z, p.aimX - o.x); mid = Math.atan2(o.z - 2 * T.R * Math.sin(u) - c0.z, o.x - 2 * T.R * Math.cos(u) - c0.x); }
   if (k) mid = Math.atan2(o.z - c0.z, o.x - c0.x);
   if (k) wd = { kick: Math.PI, bank: 0.5, swerve: 0.35, masse: 0.9, jump: 0.02, combo: 0.12, carom: 0.12, break: 0.03 }[k];
-  const span = { lo: [k === 'jump' ? 0.45 : k === 'masse' ? 0.85 : k === 'swerve' ? 0.3 : 0.02, k === 'break' ? 7 : 0.8, -0.45, -0.45], hi: [k === 'jump' ? 1.0 : k === 'masse' ? 1.2 : k === 'swerve' ? 0.7 : 0.02, k === 'break' ? 11 : k === 'jump' ? 6 : 4, 0.45, 0.45] };
+  const span = { lo: [k === 'jump' ? 0.45 : k === 'masse' ? 0.85 : k === 'swerve' ? 0.3 : 0.02, k === 'break' ? 6 : 0.8, -0.45, -0.45], hi: [k === 'jump' ? 1.0 : k === 'masse' ? 1.2 : k === 'swerve' ? 0.7 : 0.02, k === 'break' ? 11 : k === 'jump' ? 6 : 4, 0.45, 0.45] };
   if (!k) { span.lo[2] = d.aSign > 0 ? 0.3 : d.aSign < 0 ? -0.45 : d.group === 'Đi vị trí' ? -0.35 : 0; span.hi[2] = d.aSign > 0 ? 0.45 : d.aSign < 0 ? -0.3 : d.group === 'Đi vị trí' ? 0.35 : 0; }
   if (d.group === 'Cule') span.lo[3] = 0.2; if (d.group === 'Trô') span.hi[3] = -0.2; if (d.id === 'lay-de') { span.lo[2] = span.hi[2] = 0; span.lo[3] = -0.05; span.hi[3] = 0.1; }
   if (k === 'jump') { span.lo[2] = span.hi[2] = 0; span.lo[3] = -0.05; span.hi[3] = 0.2; } if (k === 'break') { span.lo[2] = span.hi[2] = 0; span.lo[3] = -0.2; span.hi[3] = 0.2; }
   if (k === 'combo' || k === 'bank' || d.id === 'kick-1') { span.lo[2] = span.hi[2] = 0; } if (k === 'kick') { span.lo[3] = 0; span.hi[3] = 0.25; }
-  const X = { 'stun-goc': [3, -0.45, -0.1], 'cule-dai': [3, 0.38, 0.48], 'tro-ngan': [3, -0.45, -0.3], 'tro-dai': [3, -0.47, -0.4], luon: [0, 0.3, 0.6], masse: [0, 1.0, 1.25], 'nhay-gan': [0, 0.65, 0.95], 'nhay-xa': [0, 0.4, 0.65], combo: [3, -0.12, 0.12], 'vitri-2': [2, 0.15, 0.4], 'pha-9': [1, 7, 9.5] }[d.id];
+  const X = { 'stun-goc': [3, -0.45, -0.1], 'cule-dai': [3, 0.38, 0.48], 'tro-ngan': [3, -0.45, -0.3], 'tro-dai': [3, -0.47, -0.4], luon: [0, 0.3, 0.6], masse: [0, 1.0, 1.25], 'nhay-gan': [0, 0.70, 0.95], 'nhay-xa': [0, 0.70, 0.90], combo: [3, -0.12, 0.12], 'vitri-2': [2, 0.15, 0.4], 'pha-9': [1, 6, 8.3], 'pha-8': [1, 6, 8.3] }[d.id];
   if (X) { span.lo[X[0]] = X[1]; span.hi[X[0]] = X[2]; } // giữ cú mẫu đúng với lời dặn của bài
   const lim = s => { const h = Math.hypot(s.a, s.b); if (h > 0.48) { s.a *= 0.48 / h; s.b *= 0.48 / h; } return s; };
   const U = i => span.lo[i] + (span.hi[i] - span.lo[i]) * rnd(), cl = (v, i) => Math.min(span.hi[i], Math.max(span.lo[i], v));
@@ -71,6 +71,7 @@ for (const gr of ['Cule', 'Trô', 'Stun', 'Áp phê', 'Băng', 'Massé', 'Nhảy
 let bad = 0;
 for (const d of D.LIST) {
   for (const k of ['id', 'group', 'name', 'desc', 'tip', 'check', 'suggest']) assert(d[k], d.id + ' thiếu ' + k);
+  if (d.group === 'Nhảy bi') assert(d.suggest.elev >= 0.698, d.id + ': tip dặn từ 40 độ');
   if (d.cue) for (const k in D.CUE[d.cue]) assert.equal(D.CUE[d.cue][k], B.Career.cueOf(d.cue)[k], 'cơ mẫu lệch career.js');
   const w0 = worldOf(d); for (const b of d.balls) { const w = w0.clone(); assert(w.canPlace(b.id, b.x, b.z) || d.group === 'Phá bi', d.id + ' bi ' + b.id + ' đặt sai chỗ'); }
   assert(d.suggest.elev >= B.AI.minElev(w0, d.suggest.dir, d.suggest.b, d.suggest.a) - 1e-3, d.id + ': cán cơ cắt thành bàn');

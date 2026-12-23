@@ -657,12 +657,32 @@
 
     // ------------------------------------------------------------ camera
     const cam = (() => {
-      const st = { mode: 'tp', tr: 1, dur: 0.75 }, fromP = V(), fromQ = new THREE.Quaternion(); let fromF = 45, inited = false;
+      const st = { mode: 'tp', tr: 1, dur: 0.5 }; let inited = false;
+      // Tư thế máy quay = điểm nhìn trên bàn (x,y,z) + hướng ngẩng màn hình yaw + góc cúi ph (90° = thẳng xuống) + khoảng cách d + fov.
+      // Chuyển góc nhìn thì nội suy các số này nên điểm nhìn luôn ở giữa khung và chân trời luôn thẳng, không thể ngước lên tường.
+      let cur = null, from = null; const calm = () => { try { return !!(globalThis.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } };
+      const f3 = V(), u3 = V(), r3 = V();
+      function measure(fov) { // tư thế vừa tính trong pos/look/up
+        const x = pos.x - look.x, y = pos.y - look.y, z = pos.z - look.z, h = Math.hypot(x, z), top = st.mode === 'top';
+        return { x: look.x, y: look.y, z: look.z, yaw: top ? Math.atan2(up.z, up.x) : Math.atan2(-z, -x), ph: top ? PI / 2 : Math.atan2(y, h), d: Math.hypot(h, y), fov, top };
+      }
+      function blend(a, b, t) {
+        const e = t * t * (3 - 2 * t), ed = b.top && !a.top ? Math.pow(e, 1.5) : a.top && !b.top ? 1 - Math.pow(1 - e, 1.5) : e; // lên cao: cúi trước rồi mới lùi xa; xuống thì ngược lại
+        const pull = 1 - 0.55 * 4 * e * (1 - e), o = { x: lerp(a.x, b.x, e) * pull, y: lerp(a.y, b.y, e), z: lerp(a.z, b.z, e) * pull, yaw: a.yaw + wrapPi(b.yaw - a.yaw) * e, ph: lerp(a.ph, b.ph, e), d: a.d * Math.pow(b.d / a.d, ed), top: false };
+        o.fov = 2 * Math.atan(lerp(Math.tan(a.fov * PI / 360), Math.tan(b.fov * PI / 360), ed)) * 180 / PI;
+        const ya = a.y + a.d * Math.sin(a.ph), yb = b.y + b.d * Math.sin(b.ph), lo = Math.min(ya, yb, 0.16); if (o.y + o.d * Math.sin(o.ph) < lo) o.ph = Math.asin(clamp((lo - o.y) / o.d, 0, 1)); // không chạm mặt bàn, thành băng
+        const cx = Math.cos(o.yaw) * Math.cos(o.ph), cz = Math.sin(o.yaw) * Math.cos(o.ph), lim = (c, l, w) => Math.abs(c) < 1e-6 ? 1e9 : (w + (c > 0 ? l : -l)) / Math.abs(c); // không xuyên tường
+        o.d = Math.max(0.3, Math.min(o.d, lim(cx, o.x, ROOM.x - 0.2), lim(cz, o.z, ROOM.z - 0.2))); return o;
+      }
+      function aim(o) { // đặt pos và q từ tư thế
+        const c = Math.cos(o.ph), n = Math.sin(o.ph), cy = Math.cos(o.yaw), sy = Math.sin(o.yaw); f3.set(cy * c, -n, sy * c); u3.set(cy * n, c, sy * n); r3.crossVectors(f3, u3);
+        pos.set(o.x, o.y, o.z).addScaledVector(f3, -o.d); mtx.makeBasis(r3, u3, f3.negate()); q.setFromRotationMatrix(mtx);
+      }
       const u = { fp: { pitch: 0.125, dist: 0.74 }, tp: { yaw: 0, pitch: 0.55, dist: 2.15 }, free: { yaw: PI * 0.72, pitch: 0.52, dist: 2.9 }, top: { zoom: 1 } }, tgt = JSON.parse(JSON.stringify(u));
       const LIM = { fp: { pitch: [0.06, 1.1], dist: [0.42, 1.7] }, tp: { pitch: [0.24, 1.25], dist: [1.1, 3.2] }, free: { pitch: [0.06, 1.5], dist: [0.45, 3.6] }, top: { zoom: [1, 3.5] } };
       const s = { dir: 0, obs: 0, x: 0, z: 0, elev: 0, mv: 0, fx: 0, fz: 0, ax: 0, az: 0 }, pos = V(), look = V(), up = V(), q = new THREE.Quaternion(), mtx = new THREE.Matrix4(); let ins = { top: 0, right: 0, bottom: 0, left: 0 };
       const kk = { a: 0, t: 0 }, kq = new THREE.Quaternion(), ke = new THREE.Euler();
-      function kick(v) { try { if (globalThis.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return; } catch (e) { /* */ } kk.a = Math.max(kk.a, clamp(v == null ? 1 : +v || 0, 0, 1)); kk.t = 0; }
+      function kick(v) { if (calm()) return; kk.a = Math.max(kk.a, clamp(v == null ? 1 : +v || 0, 0, 1)); kk.t = 0; }
       const vf = (base, minH) => { const asp = W / H, t = Math.tan(base * PI / 360); const need = Math.tan(minH * PI / 360) / asp; return Math.min(82, 2 * Math.atan(Math.max(t, need)) * 180 / PI); };
       function pose() {
         let fov = 45; const cd = Math.cos(s.dir), sd = Math.sin(s.dir), m = st.mode; up.set(0, 1, 0);
@@ -672,7 +692,8 @@
           pos.set(s.ax - cy * h, Math.max(R + d * Math.sin(ph), (1 - s.mv) * (1 - st2) * Math.min(cueH, 1.15)), s.az - sy * h);
           const low = (1 - s.mv) * (1 - st2) * smooth(0.5, 0.2, ph), L = lerp(lerp(lerp(0.62, 0.98, low), 0.25, st2), 0.8, s.mv); look.set(s.ax + cd * L, lerp(0.012, 0.0, low), s.az + sd * L); look.x = lerp(look.x, lerp(look.x, s.fx, 0.5), s.mv); look.z = lerp(look.z, lerp(look.z, s.fz, 0.5), s.mv); fov = vf(lerp(46, 42, low), 36);
         } else if (m === 'tp') {
-          const p = u.tp, y = s.dir + p.yaw, cy = Math.cos(y), sy = Math.sin(y), px = lerp(s.ax * 0.72, s.ax * 0.45, s.mv), pz = lerp(s.az * 0.72, s.az * 0.45, s.mv), h = p.dist * Math.cos(p.pitch);
+          const p = u.tp, y = s.dir + p.yaw, cy = Math.cos(y), sy = Math.sin(y), h = p.dist * Math.cos(p.pitch); let px = lerp(s.ax * 0.72, s.ax * 0.45, s.mv), pz = lerp(s.az * 0.72, s.az * 0.45, s.mv);
+          const ex = Math.max(0, px * cy + pz * sy - 0.45) * 0.8; px -= cy * ex; pz -= sy * ex; const la = pz * cy - px * sy, lw = W < H ? 0.52 : 0.72, el = la - clamp(la, -lw, lw); px += sy * el; pz -= cy * el; // bi sát băng mà nhìn ra ngoài: lùi lại để vẫn thấy tâm bàn
           pos.set(px - cy * h, p.dist * Math.sin(p.pitch), pz - sy * h); look.set(px + cy * 0.42, 0, pz + sy * 0.42); look.x = lerp(look.x, look.x * 0.6 + s.fx * 0.3, s.mv); look.z = lerp(look.z, look.z * 0.6 + s.fz * 0.3, s.mv); fov = vf(44, 50);
         } else if (m === 'free') { const p = u.free, h = p.dist * Math.cos(p.pitch); pos.set(Math.cos(p.yaw) * h, p.dist * Math.sin(p.pitch), Math.sin(p.yaw) * h); look.set(0, 0, 0); fov = vf(44, 46); }
         else {
@@ -685,7 +706,10 @@
         if (m !== 'top') { pos.x = clamp(pos.x, -ROOM.x + 0.2, ROOM.x - 0.2); pos.z = clamp(pos.z, -ROOM.z + 0.2, ROOM.z - 0.2); pos.y = clamp(pos.y, 0.075, ROOM.top - 0.12); }
         mtx.lookAt(pos, look, up); q.setFromRotationMatrix(mtx); return fov;
       }
-      function setMode(m, instant) { if (!LIM[m] || (m === st.mode && inited)) return; fromP.copy(cam3.position); fromQ.copy(cam3.quaternion); fromF = cam3.fov; st.mode = m; tgt.tp.yaw = u.tp.yaw = 0; st.tr = instant || !inited ? 1 : 0; }
+      function setMode(m, instant, dur) { // dur: giây, mặc định 0,5
+        if (!LIM[m]) return; if (m === st.mode && inited) { if (instant) st.tr = 1; return; }
+        from = cur; st.mode = m; tgt.tp.yaw = u.tp.yaw = 0; st.dur = dur > 0 ? dur : 0.5; st.tr = instant || !inited || !cur || calm() ? 1 : 0;
+      }
       function update(dt, o) {
         dt = clamp(dt || 0, 0, 0.1); o = o || {}; const c = o.cue, dir = o.dir == null ? s.dir : o.dir;
         if (!inited) { s.dir = dir; if (c) { s.x = s.ax = s.fx = c.x; s.z = s.az = s.fz = c.z; } inited = true; }
@@ -697,7 +721,7 @@
         if (st.mode === 'fp') { let n = 0; if (!mv) { const cd = Math.cos(s.dir), sd = Math.sin(s.dir); for (let i = 1; i < 16; i++) { const e = balls[i]; if (!e.live) continue; const x = e.mesh.position.x - s.ax, z = e.mesh.position.z - s.az, a = -(x * cd + z * sd), l = Math.abs(z * cd - x * sd); if (a > 0.03 && a < u.fp.dist + 0.04) n = Math.max(n, (R + 0.016) / Math.max(0.09, a) * smooth(0.085, 0.045, l)); } } s.obs += (n - s.obs) * damp(7, dt); }
         const k = damp(14, dt); for (const a in u) for (const b in u[a]) u[a][b] += (tgt[a][b] - u[a][b]) * k;
         let fov = pose();
-        if (st.tr < 1) { st.tr = Math.min(1, st.tr + dt / st.dur); const e = st.tr * st.tr * st.tr * (st.tr * (6 * st.tr - 15) + 10); pos.lerpVectors(fromP, pos, e); q.slerpQuaternions(fromQ, q, e); fov = lerp(fromF, fov, e); }
+        cur = measure(fov); if (st.tr < 1 && (st.tr = Math.min(1, st.tr + dt / st.dur)) < 1) { cur = blend(from, cur, st.tr); aim(cur); fov = cur.fov; }
         if (kk.a > 0.002) { kk.t += dt; kk.a *= Math.exp(-6.5 * dt); const w = kk.a, a = Math.sin(kk.t * 71) * w, b2 = Math.sin(kk.t * 53 + 1.3) * w; if (st.mode !== 'top') pos.y = Math.max(0.07, pos.y + a * 0.0035); q.multiply(kq.setFromEuler(ke.set(a * 0.0045, b2 * 0.0025, b2 * 0.0035))); } else kk.a = 0;
         cam3.position.copy(pos); cam3.quaternion.copy(q); if (Math.abs(cam3.fov - fov) > 1e-4) { cam3.fov = fov; } cam3.near = pos.y > 3 ? 0.5 : 0.03; cam3.updateProjectionMatrix(); cam3.updateMatrixWorld();
         // đèn mờ đi khi camera lên ngang đèn, ở chế độ trên cao, hoặc khi đèn che bàn

@@ -19,7 +19,7 @@
 
   // ---- Chấm bài ----
   function read(world, events) {
-    const c = world.getBall(0), s = { first: null, before: 0, cueRails: 0, pots: {}, rails: {}, touched: {}, bounce: false, scratch: c.state === 'pocketed' || c.state === 'off' || c.state === 'fall', off: false, cue: null, driven: {} };
+    const c = world.getBall(0), s = { first: null, before: 0, cueRails: 0, pots: {}, rails: {}, touched: {}, scratch: c.state === 'pocketed' || c.state === 'off' || c.state === 'fall', off: false, cue: null, driven: {} };
     for (const e of events) {
       if (e.type === 'cue') s.cue = e;
       else if (e.type === 'ball') {
@@ -27,7 +27,6 @@
       } else if (e.type === 'cushion') {
         if (e.ball === 0) { s.cueRails++; if (s.first === null) s.before++; } else { s.driven[e.ball] = 1; if (e.kind === 'rail' && e.v > 0.2) s.rails[e.ball] = (s.rails[e.ball] || 0) + 1; }
       } else if (e.type === 'pocket') s.pots[e.ball] = e.pocket;
-      else if (e.type === 'bounce' && e.ball === 0 && s.first === null && e.v > 0.3) s.bounce = true;
       else if (e.type === 'off') s.off = true;
     }
     s.x = c.pos.x; s.z = c.pos.z; s.n = Object.keys(s.pots).filter(k => k !== '0').length;
@@ -161,13 +160,13 @@
       desc: 'Bi cản đứng sát trước mặt. Dựng cơ lên, cho bi cái vòng qua rồi chạm bi 1.',
       tip: 'Dựng cơ 60–70 độ, tay cầu chống cao và vững. Chọc xuống dứt khoát ở mép bi, thả cơ rơi chứ đừng ấn.' },
     { id: 'nhay-gan', group: 'Nhảy bi', name: 'Nhảy qua bi cản', cue: 'nhay', balls: [shotTo(3, 1.05, 0.46, 0, 0.95), ob(1, 1.05, 0.46), ob(2, 0.63, 0.158)], wide: 'jump',
-      check(world, events) { return hop(read(world, events)); },
+      check(world, events) { return hop(read(world, events), B.Rules.jumpedOver(events, this.balls, world.table.R) === 2); },
       desc: 'Bi 2 chắn ngang đường ngắm. Cho bi cái nhảy qua đầu nó rồi ăn bi 1.',
-      tip: 'Dựng cơ khoảng 50 độ, chạm đúng tâm bi, đánh gọn như phóng lao. Bi nảy lên nhờ mặt đá, không phải nhờ hất cơ.' },
+      tip: 'Dựng cơ từ 40 độ, chạm đúng tâm bi, đánh gọn như phóng lao. Bi nảy lên nhờ mặt đá, không phải nhờ hất cơ.' },
     { id: 'nhay-xa', group: 'Nhảy bi', name: 'Nhảy xa', cue: 'nhay', balls: [shotTo(2, 0.95, -0.36, 0, 1.25), ob(1, 0.95, -0.36), ob(2, 0.42, 0.02)], wide: 'jump',
-      check(world, events) { return hop(read(world, events)); },
+      check(world, events) { return hop(read(world, events), B.Rules.jumpedOver(events, this.balls, world.table.R) === 2); },
       desc: 'Bi cản nằm giữa đường, bi 1 còn xa. Nhảy qua, đáp xuống rồi lăn tới ăn.',
-      tip: 'Hạ cơ thấp hơn bài trước để bi bay dài và là là. Ngắm bi 1, quên bi cản đi.' },
+      tip: 'Vẫn dựng cơ từ 40 độ, đánh mạnh hơn bài trước để bi bay dài. Ngắm bi 1, quên bi cản đi.' },
     { id: 'combo', group: 'Combo', name: 'Bi đẩy bi', balls: [shotTo(3, 0.62, 0.17, 0, 0.45), ob(1, 0.66, 0.19), ob(9, 0.93, 0.385)], wide: 'combo',
       check(world, events) {
         const s = read(world, events);
@@ -211,11 +210,11 @@
     if (s.before) return yes(1, 'Chạm bi 1 nhờ băng, chưa phải nhờ đường cong.');
     return s.pots[1] !== undefined ? yes(3, 'Vòng qua bi cản và ăn luôn. Đẳng cấp!') : yes(2, 'Đã vòng qua bi cản và chạm bi 1.');
   }
-  function hop(s) {
+  function hop(s, over) {
     if (s.off) return no('Có bi văng khỏi bàn. Bớt lực hoặc hạ cơ.');
     if (s.first === 2) return no('Chưa qua được bi cản. Dựng cơ cao hơn hoặc đánh gọn hơn.');
     if (s.first !== 1) return no('Chưa chạm bi 1.');
-    if (!s.bounce) return yes(1, 'Chạm bi 1 nhưng không phải cú nhảy.');
+    if (!over) return yes(1, 'Chạm bi 1 nhưng không phải cú nhảy.');
     if (s.scratch) return yes(1, 'Nhảy qua được nhưng bi cái rơi lỗ.');
     return s.pots[1] !== undefined ? yes(3, 'Nhảy qua và ăn bi. Tuyệt vời!') : yes(2, 'Nhảy sạch và chạm bi 1.');
   }
@@ -229,8 +228,8 @@
     'cule-dai': [0.5511, 0.02, 1.34, 0, 0.45],
     'tro-ngan': [0.6232, 0.04, 2.62, 0, -0.3],
     'tro-dai': [0.6597, 0.039, 2.58, 0, -0.41],
-    'apphe-thuan': [1.1443, 0.038, 1.58, 0.3, 0.15],
-    'apphe-nghich': [1.1216, 0.027, 2.39, -0.33, 0.35],
+    'apphe-thuan': [1.1425, 0.034, 1.66, 0.3, 0.22],
+    'apphe-nghich': [1.1214, 0.025, 1.45, -0.29, 0.38],
     'lay-de': [0.0004, 0.044, 1.5, 0, -0.02],
     'kick-1': [-0.9255, 0.052, 2.05, 0, 0.03],
     'kick-2': [0.0283, 0.02, 2.96, 0.19, 0.19],
@@ -240,17 +239,17 @@
     'luon': [0.6643, 0.587, 2.8, -0.3, -0.38],
     'masse': [0.9848, 1.196, 3.71, -0.45, -0.01],
     'nhay-gan': [0.6349, 0.701, 3.24, 0, 0.16],
-    'nhay-xa': [-0.7003, 0.421, 4.73, 0, 0.03],
+    'nhay-xa': [-0.7003, 0.846, 3.73, 0, -0.04],
     'combo': [0.5926, 0.032, 3.67, 0, -0.06],
     'carom': [0.5595, 0.034, 1.53, -0.03, 0.04],
-    'pha-9': [-0.3266, 0.043, 9.28, 0, -0.01],
-    'pha-8': [0.0208, 0.035, 9.06, 0, 0.16],
+    'pha-9': [-0.327, 0.037, 7.98, 0, 0.1],
+    'pha-8': [0.0058, 0.036, 8.17, 0, 0.13],
     'vitri-1': [-0.7063, 0.027, 1.67, 0.01, -0.08],
-    'vitri-2': [1.1377, 0.027, 2.38, 0.29, 0.35],
+    'vitri-2': [1.1409, 0.034, 2.25, 0.2, 0.23],
     'cat-mong': [0.9282, 0.031, 1.83, 0.03, -0.02]
   /*END*/};
   const CUE = {
-    nhay: { mass: 0.250, squirt: 1.6, tipFriction: 0.50, eff: 0.87 }, phacung: { mass: 0.565, squirt: 2.3, tipFriction: 0.48, eff: 0.86 }
+    nhay: { mass: 0.250, squirt: 1.6, tipFriction: 0.50, eff: 0.87 }, phacung: { mass: 0.565, squirt: 2.6, tipFriction: 0.46, eff: 0.86 }
   };
   for (const d of LIST) {
     const s = SUGGEST[d.id];

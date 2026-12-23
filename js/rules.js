@@ -61,7 +61,8 @@
   // Tóm tắt một cú đánh từ chuỗi sự kiện.
   function analyze(world, events, before) {
     const A = { first: null, firsts: [], tHit: Infinity, potted: [], off: [], cueScratch: false, cueOff: false, rail: false, driven: 0,
-      cueRailsBefore: 0, cueRails: 0, cue: null, miscue: false, pots: [] };
+      cueRailsBefore: 0, cueRails: 0, cue: null, miscue: false, pots: [], reach: -Infinity };
+    A.crossed = line => A.reach >= line; // bi cái đã qua vạch trước va chạm đầu chưa: điểm xa nhất là các lần chạm băng
     const frozen = {};
     if (before && world.table) {
       const T = world.table, e = 0.0004;
@@ -80,7 +81,7 @@
           for (const [x, y] of [[e.a, e.b], [e.b, e.a]]) if (!hitBy[x] && hitBy[y]) hitBy[x] = 'ball';
         }
       } else if (e.type === 'cushion') {
-        if (e.ball === 0) { A.cueRails++; if (A.first === null) A.cueRailsBefore++; }
+        if (e.ball === 0) { A.cueRails++; if (A.first === null) { A.cueRailsBefore++; A.reach = Math.max(A.reach, typeof e.x === 'number' ? e.x : Infinity); } }
         if (e.kind !== 'jaw' && !(e.v < 0.25)) rails[e.ball] = (rails[e.ball] || 0) + 1;
         // bi vốn dính băng bị ép vào chính băng đó ngay sau va chạm thì không tính; rời ra rồi chạm băng thì tính
         if (frozen[e.ball] && e.ball !== 0 && e.t - A.tHit < 0.05) { frozen[e.ball] = false; continue; }
@@ -103,6 +104,41 @@
     A.driven = Object.keys(drivenSet).length;
     return A;
   }
+
+  // Bi cái có thật sự bay QUA một bi đang nằm trước va chạm đầu không. strike() luôn phát 'bounce' ở t = 0 (cơ nào cũng hơi ép bi xuống đá),
+  // nên không thể chỉ nhìn có 'bounce'. Điều kiện: đường thẳng từ chỗ đánh tới chỗ chạm đầu tiên (bi hoặc băng) VÀ hướng cơ đều cắt qua
+  // thân một bi mà không chạm nó (loại massé đi vòng), và có một quãng bay đủ lâu để lên cao hơn bi đó (lên h rồi rơi về: t = 2*sqrt(2h/g)).
+  function jumpedOver(events, before, R) {
+    const c = before && before.find(b => b.id === 0), cue = events.find(e => e.type === 'cue');
+    if (!c || !cue || typeof cue.x !== 'number') return null;
+    let end = null, fly = 0, last = null;
+    for (const e of events) {
+      if (e.type === 'bounce' && e.ball === 0) { if (last !== null) fly = Math.max(fly, e.t - last); last = e.t; }
+      else if (e.type === 'cushion' && e.ball === 0) { end = { t: e.t, x: e.x, z: e.z, id: null }; break; }
+      else if (e.type === 'ball' && (e.a === 0 || e.b === 0)) {
+        const id = e.a || e.b, o = before.find(b => b.id === id);
+        if (o) end = { t: e.t, x: 2 * e.x - o.x, z: 2 * e.z - o.z, id }; // điểm chạm là trung điểm hai tâm
+        break;
+      }
+    }
+    if (!end || typeof end.x !== 'number' || last === null) return null;
+    const ex = end.x - c.x, ez = end.z - c.z, L = Math.hypot(ex, ez);
+    if (L < 2 * R) return null;
+    // hướng cơ suy từ điểm đầu cơ chạm mặt bi
+    const nx = (cue.x - c.x) / R, ny = (cue.y - R) / R, nz = (cue.z - c.z) / R, a = cue.a || 0, b = cue.b || 0, w = Math.sqrt(Math.max(0, 1 - a * a - b * b));
+    const el = Math.asin(clamp1(ny / Math.max(1e-6, Math.hypot(b, w)))) - Math.atan2(b, w);
+    const dir = Math.atan2(nz, nx) - Math.atan2(a, b * Math.sin(el) - w * Math.cos(el)), dx = Math.cos(dir), dz = Math.sin(dir);
+    // quãng bay bị cắt ngang bởi cú chạm: chưa kịp rơi hết nên tính dư ra
+    fly = Math.max(fly, (end.t - last) / 0.7);
+    for (const o of before) {
+      if (o.id === 0 || o.id === end.id) continue;
+      const px = o.x - c.x, pz = o.z - c.z, u = (px * ex + pz * ez) / L, s = Math.abs(px * ez - pz * ex) / L;
+      if (u <= 0 || u >= L - R || s > 1.7 * R || Math.abs(px * dz - pz * dx) > 1.7 * R + 0.05 * u) continue;
+      if (fly >= 1.96 * Math.sqrt(2 * Math.sqrt(4 * R * R - s * s) / 9.81)) return o.id;
+    }
+    return null;
+  }
+  const clamp1 = v => Math.max(-1, Math.min(1, v));
 
   function Game(game, o) {
     game = String(game);
@@ -130,6 +166,8 @@
       this.groups = [null, null];
       this.fouls = [0, 0];
       this.ballInHand = 'kitchen';
+      this.kitchenShot = false; // sau phá: cú này phải ra khỏi vạch đầu bàn trước. Giữ tới khi evaluate xong, dù ballInHand đã tắt
+      this.dry = [0, 0];        // số lượt liên tiếp mỗi bên không có bi nào rơi (xét thế bế tắc)
       this.canPushOut = false;
       this.needsCall = false;
       this.winner = null;
@@ -148,19 +186,21 @@
       return mine.length ? mine : ids.filter(i => i === 8);
     },
     _behindLine(world, id) { const b = world.getBall ? world.getBall(id) : world.balls.find(o => o.id === id); return b && b.pos.x < world.table.headX; },
+    _hand(v) { this.ballInHand = v; this.kitchenShot = v === 'kitchen'; },
+    _inKitchen() { return this.phase === 'play' && (this.kitchenShot || this.ballInHand === 'kitchen'); },
+    _outside(world, ids) { // bỏ bi còn sau vạch; nếu tất cả đều sau vạch thì giữ nguyên, phải đánh băng ra khỏi vạch rồi quay về
+      if (!this._inKitchen() || !world.table) return ids;
+      const out = ids.filter(i => !this._behindLine(world, i));
+      return out.length ? out : ids;
+    },
     legalTargets(world) {
       const ids = active(world);
       if (this.phase === 'break' && this.game === '8') return ids;
-      let t = this._targets(ids, this.turn);
-      if (this.phase === 'play' && this.ballInHand === 'kitchen' && world.table) {
-        const out = t.filter(i => !this._behindLine(world, i));
-        if (out.length) t = out; // còn không thì phải đánh băng ra khỏi vạch rồi quay về
-      }
-      return t;
+      return this._outside(world, this._targets(ids, this.turn));
     },
     callable(world) {
       const ids = active(world);
-      return this.game === '8' ? this._targets(ids, this.turn) : ids;
+      return this._outside(world, this.game === '8' ? this._targets(ids, this.turn) : ids);
     },
     canPlaceCue(world, x, z) {
       if (!this.ballInHand) return false;
@@ -184,7 +224,7 @@
     },
     _win(out, w, why) {
       this.winner = w; this.score[w]++;
-      this.phase = 'rackOver'; this.ballInHand = null; this.canPushOut = false; this.needsCall = false;
+      this.phase = 'rackOver'; this._hand(null); this.canPushOut = false; this.needsCall = false;
       out.rackOver = true; out.rackWinner = w; out.continues = false;
       out.message = why + ' ' + this._name(w) + ' thắng ván.';
       if (this.score[w] >= this.raceTo) {
@@ -220,7 +260,7 @@
           else if (need.length === 1 && need[0] === 8) add('wrongBall', 'phải chạm bi 8 trước (chạm bi ' + A.first + ')');
           else if (A.first === 8) add('wrongBall', 'chạm bi 8 trước');
           else add('wrongBall', 'chạm bi ' + A.first + ' trước, trong khi nhóm của mình là ' + GROUP_NAME[this.groups[p]]);
-        } else if (this.phase === 'play' && this.ballInHand === 'kitchen' && !A.cueRailsBefore && world.table) {
+        } else if (this._inKitchen() && world.table && !A.crossed(world.table.headX)) {
           const b0 = ctx.before && ctx.before.find(o => o.id === A.first);
           const hx = b0 ? b0.x : A.hitEvent.x; // không có ảnh chụp thì dùng điểm chạm, nới nửa bi
           if (typeof hx === 'number' && hx < world.table.headX - (b0 ? 0 : world.table.R)) add('kitchen', 'bi ' + A.first + ' nằm sau vạch đầu bàn, bi cái phải ra khỏi vạch trước');
@@ -256,13 +296,14 @@
           st.dist = l1 + l2;
           if (!st.kick && !st.bank && !st.combo && l1 > 0 && l2 > 0) st.cut = Math.acos(Math.max(-1, Math.min(1, (x1 * x2 + z1 * z2) / (l1 * l2)))) * 180 / Math.PI;
         }
-        st.jump = events.some(e => e.type === 'bounce' && e.ball === 0 && e.v > 0.4 && e.t < A.tHit);
+        st.jump = world.table ? jumpedOver(events, ctx.before, world.table.R) !== null : false;
       }
       if (good) this.run += A.potted.length;
       st.run = this.run;
 
       // ---- Phán quyết ----
-      this.ballInHand = null; this.canPushOut = false;
+      this._hand(null); this.canPushOut = false;
+      if (A.potted.length || A.off.length) this.dry = [0, 0]; else if (!isBreak) this.dry[p]++;
       if (foul) this.fouls[p]++; else if (!pushOut) this.fouls[p] = 0;
       const lostMoney = A.potted.indexOf(money) >= 0 || A.off.indexOf(money) >= 0;
       const pottedText = A.potted.length ? 'bi ' + A.potted.join(', ') : '';
@@ -371,7 +412,7 @@
         out.message = foul.text + '. ' + this._name(opp) + ' chọn nhận bàn hoặc đặt bi cái sau vạch.';
         this._decide(out, 'breakFoul', 'Đối thủ phạm lỗi khi phá', [{ id: 'accept', label: 'Nhận bàn như hiện tại' }, { id: 'kitchen', label: 'Đặt bi cái sau vạch' }]);
       } else if (foul) {
-        this._pass(); this.ballInHand = 'kitchen';
+        this._pass(); this._hand('kitchen');
         out.message = foul.text + ' khi phá. ' + this._name(opp) + ' đặt bi cái sau vạch đầu bàn, bàn vẫn mở.';
       } else if (A.potted.length) {
         out.continues = true;
@@ -388,21 +429,16 @@
       if (!D) throw new Error('Không có gì để chọn');
       const opt = D.options.find(o => o.id === optionId) || D.options[0];
       const p = this.turn, opp = other(p), out = this._outcome(null);
-      this.decision = null; this.phase = 'play'; this.ballInHand = null; this.canPushOut = false;
-      const re = who => {
-        this.phase = 'break'; this.turn = this.breaker = who; this.ballInHand = 'kitchen'; this.groups = [null, null];
-        this.run = 0; this.visits = 1; out.rerack = true;
-        if (world && world.setBalls) world.setBalls(rack(this.game, world.table));
-        out.message = 'Xếp lại bi. ' + this._name(who) + ' phá.';
-      };
+      this.decision = null; this.phase = 'play'; this._hand(null); this.canPushOut = false;
+      const re = who => this._rerack(world, who, out);
       switch (opt.id) {
         case 'play': out.message = this._name(p) + ' nhận bàn và đánh.'; break;
         case 'pass': this._pass(); out.message = this._name(p) + ' trả lại, ' + this._name(opp) + ' phải đánh.'; break;
-        case 'accept': this.ballInHand = D.data.hand || null; out.message = this._name(p) + ' nhận bàn' + (this.ballInHand ? ', đặt bi cái sau vạch.' : '.'); break;
-        case 'kitchen': this.ballInHand = 'kitchen'; out.message = this._name(p) + ' đặt bi cái sau vạch.'; break;
+        case 'accept': this._hand(D.data.hand || null); out.message = this._name(p) + ' nhận bàn' + (this.ballInHand ? ', đặt bi cái sau vạch.' : '.'); break;
+        case 'kitchen': this._hand('kitchen'); out.message = this._name(p) + ' đặt bi cái sau vạch.'; break;
         case 'spot8':
           out.spot = [8];
-          if (D.type === 'eightOnBreakFoul') this.ballInHand = 'kitchen';
+          if (D.type === 'eightOnBreakFoul') this._hand('kitchen');
           if (world && world.placeBall) { const s = this.spotPosition(world, 8); world.placeBall(8, s.x, s.z); }
           out.message = 'Bi 8 được đặt lại. ' + this._name(p) + ' đánh' + (this.ballInHand ? ', bi cái sau vạch.' : ' tiếp.');
           break;
@@ -411,6 +447,24 @@
       }
       out.turn = this.turn; out.continues = this.turn === p;
       this._refresh(world ? active(world).concat(out.spot.filter(i => active(world).indexOf(i) < 0)) : []);
+      return out;
+    },
+
+    _rerack(world, who, out) {
+      const n = this.rackNo; this._startRack(who); this.rackNo = n;
+      out.rerack = true;
+      if (world && world.setBalls) world.setBalls(rack(this.game, world.table));
+      out.message = 'Xếp lại bi. ' + this._name(who) + ' phá.';
+    },
+    // Bế tắc: cả hai bên đã qua ít nhất 3 lượt liên tiếp mà không có bi nào rơi. Khi đó hai bên có thể đồng ý xếp lại.
+    get canRerack() { return this.phase === 'play' && Math.min(this.dry[0], this.dry[1]) >= 3; },
+    // Gọi khi CẢ HAI đã đồng ý. Ván không tính, người phá ban đầu phá lại. Trả về null nếu chưa phải thế bế tắc.
+    rerackStalemate(world) {
+      if (!this.canRerack) return null;
+      const out = this._outcome(null);
+      this._rerack(world, this.breaker, out);
+      out.message = 'Thế bế tắc, hai bên đồng ý xếp lại. ' + this._name(this.breaker) + ' phá lại, ván này không tính.';
+      out.turn = this.turn;
       return out;
     },
 
@@ -445,8 +499,11 @@
 
   function restore(obj) {
     const g = new Game(obj.game, { players: obj.players, raceTo: obj.raceTo });
-    return Object.assign(g, JSON.parse(JSON.stringify(obj)));
+    Object.assign(g, JSON.parse(JSON.stringify(obj)));
+    if (obj.kitchenShot === undefined) g.kitchenShot = g.phase === 'play' && g.ballInHand === 'kitchen'; // bản lưu cũ
+    if (!Array.isArray(g.dry)) g.dry = [0, 0];
+    return g;
   }
 
-  B.Rules = { GAMES, GROUP_NAME, groupOf, rack, snapshot, analyze, create: (game, opts) => new Game(game, opts), restore };
+  B.Rules = { GAMES, GROUP_NAME, groupOf, rack, snapshot, analyze, jumpedOver, create: (game, opts) => new Game(game, opts), restore };
 })(globalThis.Bida = globalThis.Bida || {});

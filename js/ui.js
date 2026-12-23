@@ -63,7 +63,7 @@
   };
 
   // ---------- khởi tạo ----------
-  const seg = (k, opts, val) => `<div class="seg" role="radiogroup" data-k="${k}">${opts.map(o => `<button type="button" role="radio" data-v="${esc(o[0])}" aria-checked="${String(o[0]) === String(val)}">${esc(o[1])}</button>`).join('')}</div>`;
+  const seg = (k, opts, val) => `<div class="seg" role="radiogroup" data-k="${k}">${opts.map((o, i) => `<button type="button" role="radio" data-v="${esc(o[0])}" aria-checked="${String(o[0]) === String(val)}" tabindex="${String(o[0]) === String(val) || !i && !opts.some(q => String(q[0]) === String(val)) ? 0 : -1}">${esc(o[1])}</button>`).join('')}</div>`;
   const fld = (label, ctl, note, id) => `<div class="fld">${id ? `<label for="${id}">${label}</label>` : `<span class="lb">${label}</span>`}<div>${ctl}</div>${note ? `<p class="note">${note}</p>` : ''}</div>`;
   const pct = (v, a, b) => clamp((v - a) / (b - a), 0.04, 1) * 100;
 
@@ -71,13 +71,17 @@
     H = handlers;
     document.addEventListener('click', e => {
       const t = e.target.closest('[data-act]');
-      if (t && !t.disabled) { H.sound && H.sound('click'); H.act(t.dataset.act, t.dataset.arg, t); if (document.body.dataset.screen === 'game' && document.activeElement === t && e.detail) t.blur(); return; }
+      if (t && !t.disabled) { if (document.body.dataset.screen === 'game' && document.activeElement === t && e.detail) t.blur(); H.sound && H.sound('click'); H.act(t.dataset.act, t.dataset.arg, t); return; } // bỏ focus trước, kẻo đóng hộp thoại xong focus lại về nút và Enter bấm nhầm nó
       const s = e.target.closest('.seg button');
-      if (s) { const g = s.parentNode; [...g.children].forEach(c => c.setAttribute('aria-checked', c === s)); H.sound && H.sound('click'); H.pick(g.dataset.k, s.dataset.v); }
+      if (s) { const g = s.parentNode; [...g.children].forEach(c => { c.setAttribute('aria-checked', c === s); c.tabIndex = c === s ? 0 : -1; }); H.sound && H.sound('click'); H.pick(g.dataset.k, s.dataset.v); }
     });
     document.addEventListener('keydown', e => {
-      const s = e.target.closest && e.target.closest('.seg button'); if (!s || !/^Arrow(Left|Right)$/.test(e.key)) return;
-      const n = e.key === 'ArrowRight' ? s.nextElementSibling : s.previousElementSibling; if (n) { n.focus(); n.click(); }
+      const m = /^Arrow(Left|Right|Up|Down)$/.exec(e.key), d = m && (m[1] === 'Right' || m[1] === 'Down' ? 1 : -1), s = e.target.closest && e.target.closest('.seg button'); if (!m || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (s) { const n = d > 0 ? s.nextElementSibling : s.previousElementSibling; e.preventDefault(); e.stopPropagation(); if (n) { n.focus(); n.click(); } return; }
+      // Menu và các bảng: mũi tên đi qua từng mục như Tab
+      if (document.body.dataset.screen !== 'menu' || UI.dialogOpen() || e.target.tagName === 'INPUT') return;
+      const box = $('panel').contains(e.target) ? $('panel') : $('menu'), L = [...box.querySelectorAll(box.id === 'menu' ? '.mi' : 'button,input')].filter(q => q.tabIndex >= 0 && !q.disabled && q.offsetParent), i = L.indexOf(e.target);
+      const n = L[i < 0 ? (e.target.tagName === 'H2' ? 1 : 0) : i + d]; if (n) { e.preventDefault(); n.focus(); }
     });
     document.addEventListener('input', e => { const t = e.target; if (t.dataset && t.dataset.k) H.pick(t.dataset.k, t.type === 'range' ? +t.value : t.value); });
     buildRail(); buildPower();
@@ -88,15 +92,21 @@
   UI.menu = function (p, lv, cont, cur) {
     const items = [['quick', 1, 'Chơi nhanh', '8, 9, 10 bi với máy hoặc bạn bè'], ['tour', 2, 'Giải đấu', 'Thắng từng vòng, lĩnh tiền thưởng'], ['practice', 3, 'Luyện tập', 'Bài chấm sao và bàn tự do'],
       ['shop', 4, 'Tủ cơ', 'Cơ, nỉ và gỗ'], ['profile', 5, 'Hồ sơ', 'Cấp, thống kê, thành tựu'], ['guide', 6, 'Hướng dẫn', 'Cule, trô, áp phê, massé, luật'], ['settings', 7, 'Cài đặt', 'Âm thanh, đồ hoạ, độ nhạy']];
-    $('menu').innerHTML = `<div class="in"><h1>Bida 3D</h1><p class="who"><b>${esc(p.name)}</b>, cấp ${lv.level}, <span class="purse">${coin}${nf(p.coins)}</span></p><div class="list">` +
+    $('menu').innerHTML = `<div class="in"><h1>Bida 3D</h1><p class="who"><b>${esc(p.name)}</b>, cấp ${lv.level}, <span class="purse">${coin}${nf(p.coins)}</span></p>${UI.noSave ? '<p class="nosave">Trình duyệt này không lưu được tiến trình: đóng trang là mất.</p>' : ''}<div class="list">` +
       (cont ? `<button class="mi wide" data-act="continue">${ball(0)}<span>Chơi tiếp<small>${esc(cont)}</small></span></button>` : '') +
       items.map(i => `<button class="mi" data-act="panel" data-arg="${i[0]}" ${cur === i[0] ? 'aria-current="true"' : ''}>${ball(i[1])}<span>${i[2]}<small>${i[3]}</small></span></button>`).join('') + '</div></div>';
   };
+  // Vẽ lại bảng thì phần tử đang focus biến mất: nhớ dấu của nó để focus lại đúng chỗ.
+  const mark = e => !e || e === document.body ? null : e.id ? '#' + CSS.escape(e.id) : e.dataset && e.dataset.act ? `[data-act="${e.dataset.act}"]${e.dataset.arg ? `[data-arg="${CSS.escape(e.dataset.arg)}"]` : ''}` : e.dataset && e.dataset.v != null && e.parentNode.dataset.k ? `[data-k="${e.parentNode.dataset.k}"] [aria-checked=true]` : null;
+  const back = (m, box) => { const e = m && (box || document).querySelector(m); if (!e || e.disabled) return false; e.focus({ preventScroll: true }); return document.activeElement === e; };
+  UI.focusMark = () => mark(document.activeElement);
+  UI.focusPanel = m => { const P = $('panel'); if (back(m, P)) return; const h = P.querySelector('h2'); if (h) h.focus({ preventScroll: true }); };
+  UI.focusMenu = name => { if (name) back(`.mi[data-arg="${name}"]`, $('menu')); };
   UI.closePanel = () => { $('panel').hidden = true; };
   function panel(title, body, foot, p) {
     const el = $('panel'), old = el.dataset.t === title && !el.hidden ? el.querySelector('.body').scrollTop : 0;
     el.dataset.t = title; el.hidden = false; el.setAttribute('aria-label', title);
-    el.innerHTML = `<header><button class="btn sq" data-act="closePanel" aria-label="Quay lại">${I.back}</button><h2>${title}</h2>${p ? `<span class="purse">${coin}${nf(p.coins)}</span>` : ''}</header><div class="body">${body}</div>${foot ? `<footer>${foot}</footer>` : ''}`;
+    el.innerHTML = `<header><button class="btn sq" data-act="closePanel" aria-label="Quay lại">${I.back}</button><h2 tabindex="-1">${title}</h2>${p ? `<span class="purse">${coin}${nf(p.coins)}</span>` : ''}</header><div class="body">${body}</div>${foot ? `<footer>${foot}</footer>` : ''}`;
     el.querySelector('.body').scrollTop = old;
   }
 
@@ -154,10 +164,11 @@
     const r = { m: rng('maxSpeed'), e: rng('eff'), t: rng('tipFriction'), s: rng('squirt') };
     const spec = c => [['Lực tối đa', pct(c.maxSpeed, r.m[0] * .8, r.m[1]), 'm', c.maxSpeed], ['Độ nảy', pct(c.eff, r.e[0] * .9, r.e[1]), 'e'], ['Bám lơ', pct(c.tipFriction, r.t[0] * .8, r.t[1]), 't'], ['Ít lệch áp phê', pct(r.s[1] * 1.15 - c.squirt, 0, r.s[1] * 1.15 - r.s[0]), 's']];
     const sc = spec(cur);
+    const facts = c => { let F = []; try { F = C.cueFacts ? C.cueFacts(c) || [] : []; } catch (e) { console.warn('cueFacts', e); } return F.length ? `<dl class="facts">${F.map(f => `<div><dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd></div>`).join('')}</dl>` : ''; };
     const have = (k, id) => k === 'cue' ? p.cues.includes(id) : owned(p, k, id);
     let body = `<div style="padding:4px 0 6px">${seg('shopTab', [['cue', 'Cơ'], ['cloth', 'Nỉ'], ['wood', 'Bàn gỗ']], tab)}</div>`;
     const btn = (k, o, on) => on ? '<span class="mute">Đang dùng</span>' : have(k, o.id) ? `<button class="btn" data-act="equip" data-arg="${k}:${esc(o.id)}">Dùng</button>` : lv.level < (o.level || 0) ? `<span class="mute">Mở ở cấp ${o.level}</span>` : `<button class="btn pri" data-act="buy" data-arg="${k}:${esc(o.id)}" ${p.coins < o.price ? 'disabled' : ''}>${coin}${nf(o.price)}</button>`;
-    if (tab === 'cue') body += `<p class="mute" style="font-size:14px">Vạch xanh là cơ đang cầm: ${esc(cur.name)}.</p>` + cues.map(c => `<div class="cue"><div class="hd"><h3>${esc(c.name)}</h3>${c.kind !== 'play' && have('cue', c.id) && (c.kind === 'break' ? p.breakCue : p.jumpCue) === c.id ? `<span class="mute">${c.kind === 'break' ? 'Tự lấy khi phá bi' : 'Bấm Đổi cơ khi cần nhảy'}</span>` : btn('cue', c, p.cue === c.id)}</div>${stick(c.look)}<p>${esc(c.desc)}</p><div class="specs" style="margin-top:10px">${spec(c).map((s, i) => `<div>${s[0]}<div class="bar"><i style="width:${s[1]}%"></i></div><div class="bar" style="height:2px;background:none;margin-top:2px"><i class="cur" style="width:${sc[i][1]}%"></i></div></div>`).join('')}</div></div>`).join('');
+    if (tab === 'cue') body += `<p class="mute" style="font-size:14px">Vạch xanh là cơ đang cầm: ${esc(cur.name)}.</p>` + cues.map(c => `<div class="cue"><div class="hd"><h3>${esc(c.name)}</h3>${c.kind !== 'play' && have('cue', c.id) && (c.kind === 'break' ? p.breakCue : p.jumpCue) === c.id ? `<span class="mute">${c.kind === 'break' ? 'Tự lấy khi phá bi' : 'Bấm Đổi cơ khi cần nhảy'}</span>` : btn('cue', c, p.cue === c.id)}</div>${stick(c.look)}<p>${esc(c.desc)}</p><div class="specs" style="margin-top:10px">${spec(c).map((s, i) => `<div>${s[0]}<div class="bar"><i style="width:${s[1]}%"></i></div><div class="bar" style="height:2px;background:none;margin-top:2px"><i class="cur" style="width:${sc[i][1]}%"></i></div></div>`).join('')}</div>${facts(c)}</div>`).join('');
     else {
       const L = tab === 'cloth' ? C.CLOTHS : C.TABLES, now = UI.themeOf(p);
       body += `<div class="themes">${L.map(o => `<div class="li"><i class="sw" style="background:${esc(o.cloth || now.cloth)};border-color:${esc(o.wood || now.wood)}"></i><h3>${esc(o.name)}</h3><div class="act">${btn(tab, o, now[tab + 'Id'] === o.id)}</div></div>`).join('')}</div>`;
@@ -186,17 +197,17 @@
       fld('Rung khi chạm bi', seg('s.haptic', ONOFF, s.haptic), 'Chỉ có trên điện thoại hỗ trợ rung.') +
       fld('Quay chậm bi quyết định', seg('s.slowmo', ONOFF, s.slowmo), 'Khi bi ăn ván sắp rơi vào lỗ.') +
       fld('Góc nhìn mặc định', seg('s.view', VIEWS.map(v => [v[0], v[1]]), s.view)) +
-      fld('Đường ngắm mặc định', seg('s.assist', ASSIST, s.assist)) +
-      fld('Dữ liệu', '<button class="btn bad" data-act="resetProfile">Xoá hồ sơ và chơi lại từ đầu</button>', 'Tiến trình được lưu trong trình duyệt này.'));
+      fld('Đường ngắm mặc định', seg('s.assist', ASSIST, s.assist), 'Đầy đủ: đường vẽ đã bù độ lệch do áp phê. Ngắn: chỉ vẽ theo hướng cơ, đánh áp phê phải tự bù, nên cơ ít lệch có lợi rõ.') +
+      fld('Dữ liệu', '<button class="btn bad" data-act="resetProfile">Xoá hồ sơ và chơi lại từ đầu</button>', UI.noSave ? 'Trình duyệt này đang chặn bộ nhớ (thường do chế độ ẩn danh), nên xu, cấp, cơ và trận dở sẽ mất khi đóng trang.' : 'Tiến trình được lưu trong trình duyệt này.'));
   };
 
   const TECH = [
     ['Cú dừng (stun)', 0, -.18, 'Đánh hơi dưới tâm, vừa đủ để bi cái trượt mà không xoáy lúc chạm. Chạm đầy bi thì bi cái đứng lại; chạm lệch thì nó đi vuông góc với đường bi mục tiêu.'],
     ['Cule', 0, .42, 'Đánh trên tâm. Bi cái lăn thuận nên sau va chạm vẫn chạy tới theo. Dùng khi cần bi cái đi theo bi mục tiêu hoặc bung cụm.'],
     ['Trô', 0, -.42, 'Đánh dưới tâm. Bi cái xoáy ngược, chạm xong thì kéo về. Xoáy ngược mòn dần do ma sát nỉ, nên bi mục tiêu càng xa càng phải đánh thấp và mạnh.'],
-    ['Áp phê', .42, 0, 'Đánh lệch trái hoặc phải. Tác dụng rõ nhất khi bi cái chạm băng: áp phê thuận mở góc và chạy nhanh hơn, áp phê nghịch bó góc và chậm lại. Bi cái cũng lệch nhẹ khỏi hướng cơ, đường ngắm đã tính sẵn độ lệch này.'],
+    ['Áp phê', .42, 0, 'Đánh lệch trái hoặc phải. Tác dụng rõ nhất khi bi cái chạm băng: áp phê thuận mở góc và chạy nhanh hơn, áp phê nghịch bó góc và chậm lại. Bi cái cũng lệch nhẹ khỏi hướng cơ. Mức ngắm Đầy đủ đã tính sẵn; ở mức Ngắn bạn phải tự bù, và cơ ít lệch giúp dễ hơn.'],
     ['Massé', .4, .1, 'Nâng cán cơ cao (phím E, từ 45 độ) và đánh lệch bên. Bi cái đi cong vòng qua bi cản. Càng dựng cơ, đường cong càng gắt.'],
-    ['Nhảy bi (jump)', 0, .05, 'Nâng cơ 35 đến 60 độ, đánh gần tâm, dứt khoát. Bi cái nảy khỏi mặt đá và bay qua bi cản. Cơ nhảy nhẹ và ngắn giúp dễ hơn.']];
+    ['Nhảy bi (jump)', 0, .05, 'Nâng cơ từ 40 đến 60 độ, đánh gần tâm, dứt khoát. Bi cái nảy khỏi mặt đá và bay qua bi cản. Cơ nhảy nhẹ và ngắn giúp dễ hơn.']];
   UI.keysHtml = () => `<dl class="keys"><dt>Kéo ngang</dt><dd>Xoay cơ. Giữ Shift để xoay rất tinh.</dd><dt>Kéo dọc, lăn chuột</dt><dd>Chỉnh tầm máy quay, phóng to thu nhỏ.</dd><dt>Bấm vào bi</dt><dd>Ngắm nhanh vào bi đó. Bấm lỗ để gọi lỗ.</dd><dt>Thanh lực</dt><dd>Kéo vạch tới mức lực muốn rồi bấm Đánh. Đường ngắm luôn vẽ theo mức lực này. Trong Cài đặt có thể đổi sang kiểu kéo xuống rồi thả.</dd><dt>Phím cách hoặc chuột phải</dt><dd>Giữ, kéo chuột lùi rồi đẩy tới. Đẩy càng nhanh cú càng mạnh.</dd><dt>← →</dt><dd>Xoay cơ 0,05 độ.</dd><dt>↓ ↑, Enter</dt><dd>Thêm lực, bớt lực, đánh. Giữ Shift và lăn chuột cũng chỉnh lực.</dd><dt>W A S D, X</dt><dd>Dời điểm chạm, về tâm bi.</dd><dt>Q, E</dt><dd>Hạ, nâng cán cơ.</dd><dt>Z</dt><dd>Trả hướng cơ về trước lần bấm ngắm nhanh.</dd><dt>C</dt><dd>Xoa lơ.</dd><dt>1 2 3 4, V</dt><dd>Góc nhìn thứ nhất, thứ ba, trên cao, tự do; chuyển vòng.</dd><dt>T, hoặc nút Toàn bàn</dt><dd>Giữ để nhìn cả bàn từ trên, thả ra về góc cũ. Hướng cơ không đổi.</dd><dt>H</dt><dd>Đổi mức đường ngắm.</dd><dt>F</dt><dd>Tua nhanh khi bi đang chạy.</dd><dt>R</dt><dd>Đánh lại (luyện tập).</dd><dt>Esc</dt><dd>Tạm dừng.</dd></dl>`;
   UI.guide = function () {
     const G = B.Rules.GAMES;
@@ -280,9 +291,9 @@
   UI.note = function (s) { const e = $('note'); clearTimeout(ntT); e.textContent = s || ''; if (s) ntT = setTimeout(() => { e.textContent = ''; }, 4500); };
   UI.replayBar = (rates, r) => `<div class="rp"><button class="btn sq" id="rpPlay" data-act="rpPlay" aria-label="Chạy hoặc dừng">${I.pause}</button><input type="range" id="rpT" data-k="rpT" min="0" max="1000" step="1" value="0" aria-label="Vị trí trong cú đánh"><span class="num" id="rpS">0,0 giây</span></div><div class="row"><div class="seg" role="radiogroup" data-k="rpRate" aria-label="Tốc độ xem lại">${rates.map(x => `<button type="button" role="radio" data-v="${x[0]}" aria-checked="${x[0] === r}">${x[1]}</button>`).join('')}</div><button class="btn" data-act="view">${I.view}Đổi góc</button><button class="btn pri" data-act="stopReplay">Thôi xem lại</button></div>`;
   UI.replayAt = (u, sec, play) => { const e = $('rpT'); if (!e) return; if (document.activeElement !== e || play) e.value = u * 1000; txt('rpS', f1(sec) + ' giây'); const b = $('rpPlay'); if (b._p !== play) { b._p = play; b.innerHTML = play ? I.pause : I.play; } };
-  UI.corner = html => { const c = $('corner'); if (c._h !== html) { c._h = html; c.innerHTML = html; } };
+  UI.corner = html => { const c = $('corner'); if (c._h !== html) { const m = c.contains(document.activeElement) ? UI.focusMark() : null; c._h = html; c.innerHTML = html; if (m) back(m, c); } };
   UI.callBar = c => `<div class="call"><span class="g">Gọi</span><button data-act="callBall" aria-label="Đổi bi đã gọi, đang gọi bi ${c.ball}">${c.ball ? ball(c.ball) : 'bi?'}</button><button data-act="callPocket" aria-label="Đổi lỗ đã gọi">${c.pocket == null ? 'lỗ?' : pkIcon(c.pocket) + UI.pocketName(c.pocket)}</button><button data-act="callSafe" aria-pressed="${!!c.safety}">Thủ</button></div>`;
-  UI.peekBtn = () => `<button class="btn" id="peek" title="Giữ để nhìn toàn bàn từ trên (T)" aria-label="Giữ để nhìn toàn bàn từ trên">${I.table}<span>Giữ: toàn bàn</span></button>`;
+  UI.peekBtn = () => `<button class="btn" id="peek" tabindex="-1" title="Giữ để nhìn toàn bàn từ trên (T)" aria-label="Giữ để nhìn toàn bàn từ trên">${I.table}<span>Giữ: toàn bàn</span></button>`;
   UI.cbtn = (act, icon, label, on) => `<button class="btn ${on ? 'on' : ''}" data-act="${act}" ${on != null ? `aria-pressed="${!!on}"` : ''}>${I[icon] || ''}<span>${label}</span></button>`;
   const keep = (id, html) => { const e = $(id); if (e._h !== html) { e._h = html; e.innerHTML = html; } };
   // Thẻ nhắc lần đầu chơi: k = phần cần chỉ tới (viền sáng), passive = thẻ chỉ để đọc
@@ -302,7 +313,7 @@
   // ---------- hộp thoại trong trang ----------
   let dlgRes = null;
   UI.dialog = function (o) {
-    const d = $('dlg'); if (dlgRes) { const r = dlgRes; dlgRes = null; r(null); } if (d.open) d.close();
+    const d = $('dlg'), from = d.open ? d._from : UI.focusMark(); d._from = from; if (dlgRes) { const r = dlgRes; dlgRes = null; r(null); } if (d.open) d.close();
     d.className = o.wide ? 'wide' : '';
     d.innerHTML = `<div><h2>${esc(o.title)}</h2>${o.html || ''}<div class="foot">${o.buttons.map((b, i) => `<button class="btn ${b.kind || ''}" data-r="${esc(b.id)}" >${esc(b.label)}</button>`).join('')}</div></div>`;
     if (d.showModal) d.showModal(); else d.setAttribute('open', '');
@@ -310,7 +321,9 @@
     const t0 = performance.now(); // phím Esc vừa mở hộp thoại không được đóng luôn nó
     return new Promise(res => {
       dlgRes = res;
-      const done = v => { if (dlgRes !== res) return; dlgRes = null; d.close(); res(v); };
+      const done = v => { if (dlgRes !== res) return; dlgRes = null; d.close(); if (!document.activeElement || document.activeElement === document.body) back(from); res(v); };
+      // Esc hai lần liền: Chrome đóng hộp thoại dù đã chặn. Coi như chọn nút an toàn, hoặc mở lại nếu bắt buộc phải chọn.
+      d.onclose = () => { if (dlgRes !== res || d.open) return; if (o.esc !== undefined) done(o.esc); else { d.showModal(); d.querySelector('.foot button').focus({ preventScroll: true }); } };
       d.oncancel = e => { e.preventDefault(); if (o.esc !== undefined && performance.now() - t0 > 200) done(o.esc); };
       d.onclick = e => { const b = e.target.closest('[data-r]'); if (b) { H.sound && H.sound('click'); done(b.dataset.r); } };
     });

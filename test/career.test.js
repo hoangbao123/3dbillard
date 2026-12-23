@@ -1,5 +1,5 @@
 'use strict';
-require('../js/table.js'); require('../js/rules.js'); require('../js/career.js');
+require('../js/table.js'); require('../js/physics.js'); require('../js/rules.js'); require('../js/career.js');
 const assert = require('assert'), B = globalThis.Bida, C = B.Career;
 let n = 0; const test = (name, f) => { try { f(); n++; } catch (e) { console.error('HỎNG:', name); throw e; } };
 let seed = 7; const rng = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
@@ -17,7 +17,7 @@ test('dữ liệu giải', () => {
   for (const t of C.TOURNAMENTS) { assert.equal(t.field.length, t.size - 1, t.id); assert.equal(t.prizes.length, Math.log2(t.size)); assert.equal(new Set(t.field.map(o => o.name)).size, t.size - 1, t.id);
     for (const o of t.field) assert(o.level in C.RATING); assert(B.Table.SIZES[t.tableSize] && B.Table.MOUTHS[t.pocket]); assert(t.prizes[t.prizes.length - 1] > t.entry * 3); }
 });
-test('cấp độ', () => { assert.equal(C.levelOf(0).level, 1); assert.equal(C.levelOf(99).level, 1); assert.deepEqual([C.levelOf(100).level, C.levelOf(100).into], [2, 0]); assert(C.levelOf(NaN).level === 1 && C.levelOf(1e9).title === 'Huyền thoại'); });
+test('cấp độ', () => { assert.equal(C.levelOf(0).level, 1); assert.equal(C.levelOf(99).level, 1); assert.deepEqual([C.levelOf(100).level, C.levelOf(100).into], [2, 0]); assert(C.levelOf(NaN).level === 1 && C.levelOf(1e9).title === 'Bất tử trên nỉ xanh'); });
 test('lưu khi localStorage ném lỗi, hỏng hoặc thiếu trường', () => {
   store({ getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); } });
   const p = C.fresh(); p.coins = 777; assert.equal(C.save(p), false); assert.equal(C.load().coins, 777);
@@ -89,5 +89,19 @@ test('cố thua không ra xu; thua sát có chút thưởng', () => {
 test('sao bài tập luôn là số nguyên 0..3', () => {
   const p = C.migrate({ drills: { a: 3e9, b: -5, c: 'x', d: 2.7, e: null } }); assert.deepEqual(p.drills, { a: 3, d: 2 });
   assert.equal(C.recordDrill(p, 'z', 99).stars, 3); assert.equal(C.recordDrill(p, 'y', 1.9).stars, 1); assert.equal(C.recordDrill(p, 'w', NaN).coins, 0);
+});
+test('danh hiệu còn mới tới tận cấp cao, cấp cũ không đổi', () => {
+  let xp = 0; const t = {}; for (let l = 1; l <= 95; l++) { const q = C.levelOf(xp); assert.equal(q.level, l); (t[q.title] = t[q.title] || []).push(l); xp += q.need; }
+  for (const k in t) if (t[k][0] < 75) assert(t[k].length <= 15, k); assert(Object.keys(t).length >= 15); assert.equal(C.levelOf(9450).level, 19);
+});
+test('cơ khác nhau thấy được; số trong cửa hàng đúng với vật lý', () => {
+  const P = B.Physics, T = B.Table.make(), k = C.cueOf;
+  for (const c of C.CUES) {
+    const w = P.createWorld({ table: T }), go = a => { w.setBalls([{ id: 0, x: 0, z: 0 }]); return w.strike({ dir: 0, elev: 0, speed: c.maxSpeed, a, b: 0, cue: c }); };
+    const v = go(0).ballSpeed; assert(Math.abs(v - C.ballSpeed(c)) < 0.02, c.id + ' ' + v + ' ' + C.ballSpeed(c)); assert(Math.abs(Math.abs(go(0.5).squirt) * 180 / Math.PI - c.squirt) < 0.05, c.id + ' squirt');
+    if (c.kind === 'break') assert(v >= 12 && v <= 13, c.id + v); else assert(v >= 8.8 && v <= 10.6, c.id + v);
+    const f = C.cueFacts(c); assert(f.length >= 5 && f.every(o => o.label && typeof o.value === 'string' && !/NaN|undefined/.test(o.value))); assert(c.chalkUse > 0);
+  }
+  assert(k('quan').squirt >= 4 * k('rong').squirt); assert(P.safeOffset(k('mem'), 0) - P.safeOffset(k('quan'), 0) > 0.1); assert(C.ballSpeed(k('rong')) - C.ballSpeed(k('quan')) > 1.2);
 });
 console.log('career: ' + n + ' bài test đạt');

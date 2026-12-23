@@ -213,4 +213,56 @@ test('lưu và khôi phục', () => {
   const { g, w } = played('10', [2, 5, 10]); ev(g, w, { hit: 2, pots: { 5: 3 } }, { call: { ball: 2, pocket: 1 } });
   const h = R.restore(JSON.parse(JSON.stringify(g.serialize()))); assert.deepEqual(h.serialize(), g.serialize()); h.decide(w, 'play'); assert.equal(h.turn, 1); assert.equal(g.phase, 'pushDecision');
 });
+// ---- Vòng 7: dùng vật lý thật ----
+require('../js/physics.js');
+const real = (balls, s, groups) => {
+  const w = B.Physics.createWorld({ table: T }); w.setBalls(balls); const g = start('9'); g.phase = 'play'; g.ballInHand = null; const before = R.snapshot(w);
+  w.strike(s); return { w, before, ev: w.simulate(30), g };
+};
+const jumpOf = (balls, s) => { // ép bi 1 rơi để chỉ xét phần nhận dạng cú nhảy
+  const r = real(balls, s), f = r.ev.find(e => e.type === 'ball'); r.w.getBall(1).state = 'pocketed';
+  const o = r.g.evaluate(r.w, r.ev.filter(e => e.type !== 'pocket' && e.type !== 'off').concat([{ t: 99, type: 'pocket', ball: 1, pocket: 3, v: 1 }]), { before: r.before }); return { hit: f && (f.a || f.b), jump: o.stats.jump, made: o.stats.made };
+};
+const JC = { mass: 0.25, squirt: 1.6, tipFriction: 0.5, eff: 0.87 };
+test('cơ nâng 3–12 độ không phải cú nhảy, dù có bi nằm lệch bên đường', () => {
+  for (const el of [0.05, 0.1, 0.15, 0.21]) for (const v of [2, 3, 5]) for (const side of [[], [{ id: 5, x: 0.2, z: 0.065 }]]) {
+    const q = jumpOf([{ id: 0, x: 0, z: 0 }, { id: 1, x: 0.5, z: 0 }, { id: 9, x: -1, z: 0.4 }].concat(side), { dir: 0, elev: el, speed: v, a: 0, b: 0 });
+    assert.equal(q.hit, 1); assert(q.made && !q.jump, 'nâng ' + el + ' v ' + v);
+  }
+});
+test('dựng cơ nhưng không có bi cản: không tính nhảy', () => {
+  assert(!jumpOf([{ id: 0, x: -0.4, z: 0 }, { id: 1, x: 0.6, z: 0 }, { id: 9, x: -1, z: 0.4 }], { dir: 0, elev: 0.8, speed: 3.6, a: 0, b: 0, cue: JC }).jump);
+});
+test('nhảy thật qua bi cản thì tính; vòng massé qua bi cản thì không', () => {
+  let n = 0; for (const el of [0.7, 0.8, 0.9]) for (const v of [3.2, 3.6, 4]) {
+    const q = jumpOf([{ id: 0, x: -0.4, z: 0 }, { id: 2, x: -0.05, z: 0 }, { id: 1, x: 0.7, z: 0 }], { dir: 0, elev: el, speed: v, a: 0, b: 0, cue: JC });
+    if (q.hit === 1) { n++; assert(q.jump, el + ' ' + v); }
+  }
+  assert(n >= 4, 'quá ít cú nhảy qua: ' + n);
+  require('../js/career.js'); require('../js/drills.js'); const D = B.Drills.get('masse'), q = jumpOf(D.balls, D.suggest); assert.equal(q.hit, 1); assert(!q.jump);
+});
+test('kitchenShot: bật khi được bi trong vạch, sống qua lưu/khôi phục và khi giao diện tắt ballInHand, tắt sau cú đánh', () => {
+  const pos = { 1: [-1, 0], 2: [0.3, 0], 9: [-0.9, 0.2] }; let g = start('8'); const w = mk(all[8], pos); assert(!g.kitchenShot);
+  ev(g, w, { hit: 5, pots: { 3: 1, 0: 2 } }); assert(g.kitchenShot); g.ballInHand = null; g = R.restore(JSON.parse(JSON.stringify(g.serialize()))); assert(g.kitchenShot);
+  for (const L of [g.legalTargets(w), g.callable(w)]) assert(!L.includes(1) && !L.includes(9) && L.includes(2));
+  const o = g.evaluate(w, shot(w, { hit: 1, hx: -0.97, rails: [1] }), { before: R.snapshot(w) }); assert.equal(o.foul.code, 'kitchen'); assert(!g.kitchenShot);
+  const old = start('8').serialize(); delete old.kitchenShot; delete old.dry; old.phase = 'play'; assert(R.restore(old).kitchenShot); assert.deepEqual(R.restore(old).dry, [0, 0]);
+  const h = start('8'), w2 = mk(all[8]); ev(h, w2, { hit: 5, off: [4], rails: [1, 2, 3, 5] }); assert(!h.kitchenShot); h.decide(w2, 'kitchen'); assert(h.kitchenShot);
+});
+test('chạm băng ngay trong vạch rồi chạm bi trong vạch vẫn là lỗi; ra khỏi vạch rồi quay về thì được', () => {
+  for (const [x, foul] of [[-1.0, true], [0.4, false]]) {
+    const { g, w } = played('8', [1, 8, 9]); g._hand('kitchen'); w.getBall(1).pos.x = -1; const before = R.snapshot(w);
+    const o = g.evaluate(w, [{ t: 0, type: 'cue', speed: 3, a: 0, b: 0, x: -1, y: T.R, z: 0.2 }, { t: 0.05, type: 'cushion', ball: 0, cushion: 0, kind: 'rail', v: 1, x, z: 0.63 }, { t: 0.1, type: 'ball', a: 0, b: 1, v: 1, x: -1, z: 0.2 }, { t: 0.2, type: 'cushion', ball: 1, cushion: 0, kind: 'rail', v: 1, x: -1, z: -0.6 }], { before });
+    assert.equal(o.foul ? o.foul.code : null, foul ? 'kitchen' : null);
+  }
+});
+test('bế tắc: mỗi bên 3 lượt không có bi rơi thì được xếp lại, người phá cũ phá lại, không tính ván', () => {
+  for (const game of ['8', '9', '10']) {
+    let { g, w } = played(game, [1, 2, +game]); g.score = [1, 0]; const safe = () => ev(g, w, { hit: 1, rails: [1] }, { call: { safety: true } });
+    for (let i = 0; i < 5; i++) { safe(); assert(!g.canRerack && g.rerackStalemate(w) === null); }
+    g = R.restore(JSON.parse(JSON.stringify(g.serialize()))); safe(); assert(g.canRerack); const no = g.rackNo, br = g.breaker, o = g.rerackStalemate(w);
+    assert(o.rerack && g.phase === 'break' && g.turn === br && g.breaker === br && g.rackNo === no && !g.canRerack && g.ballInHand === 'kitchen'); assert.deepEqual(g.score, [1, 0]); assert.equal(w.balls.length, all[game].length + 1);
+  }
+  const { g, w } = played('9', [1, 2, 3, 9]); for (let i = 0; i < 6; i++) ev(g, w, { hit: 1, rails: [1] }); assert(g.canRerack); ev(g, w, { hit: 1, pots: { 2: 0 } }); assert(!g.canRerack);
+});
 console.log('rules: ' + n + ' bài test đạt');

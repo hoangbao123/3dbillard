@@ -5,13 +5,13 @@
   // aimErr: sai số hướng (rad); powErr: sai số lực (tỉ lệ); spinErr: sai số điểm chạm (R)
   // targets: số cú ăn được xét kỹ; mc: số lần thử nhiễu mỗi cú; whim: độ "nhìn nhầm" khi so cú; budget: ms nghĩ tối đa
   const LEVELS = [
-    { id: 'tap', name: 'Tập tễnh', desc: 'Mới cầm cơ, thấy bi là đánh.', aimErr: 0.0160, powErr: 0.20, spinErr: 0.08, lookahead: 0, targets: 2, mc: 1, whim: 0.35, safe: false, maxSpin: 0.15, breakSpeed: 5.0, budget: 500, cue: 'quan', breakCue: 'quan' },
-    { id: 'quan', name: 'Dân quán', desc: 'Ăn được bi dễ, chưa biết đi vị trí.', aimErr: 0.0085, powErr: 0.15, spinErr: 0.062, lookahead: 0, targets: 3, mc: 2, whim: 0.18, safe: false, maxSpin: 0.25, breakSpeed: 6.0, budget: 700, cue: 'phong', breakCue: 'phong' },
-    { id: 'kha', name: 'Tay khá', desc: 'Biết trô, cule và bắt đầu tính bi kế.', aimErr: 0.0054, powErr: 0.11, spinErr: 0.048, lookahead: 1, targets: 3, mc: 3, whim: 0.09, safe: true, maxSpin: 0.35, breakSpeed: 7.0, budget: 1000, cue: 'mem', breakCue: 'phacung' },
-    { id: 'tinh', name: 'Cao thủ tỉnh', desc: 'Ăn chắc, thủ kín, ít khi biếu bàn.', aimErr: 0.0035, powErr: 0.08, spinErr: 0.036, lookahead: 1, targets: 4, mc: 4, whim: 0.04, safe: true, maxSpin: 0.42, breakSpeed: 7.8, budget: 1300, cue: 'ghep', breakCue: 'phacung' },
-    { id: 'quocgia', name: 'Kiện tướng quốc gia', desc: 'Dọn bàn thường xuyên.', aimErr: 0.0023, powErr: 0.058, spinErr: 0.027, lookahead: 2, targets: 4, mc: 5, whim: 0.015, safe: true, maxSpin: 0.46, breakSpeed: 8.6, budget: 1600, cue: 'carbon', breakCue: 'phacarbon' },
-    { id: 'pro', name: 'Chuyên nghiệp quốc tế', desc: 'Một lỗi của bạn là một ván của họ.', aimErr: 0.0016, powErr: 0.044, spinErr: 0.02, lookahead: 2, targets: 5, mc: 6, whim: 0.006, safe: true, maxSpin: 0.48, breakSpeed: 9.3, budget: 1900, cue: 'carbon', breakCue: 'phacarbon' },
-    { id: 'vodich', name: 'Vô địch thế giới', desc: 'Gần như không trượt.', aimErr: 0.00065, powErr: 0.024, spinErr: 0.011, lookahead: 2, targets: 6, mc: 7, whim: 0, safe: true, maxSpin: 0.48, breakSpeed: 9.8, budget: 2200, cue: 'rong', breakCue: 'phacarbon' }
+    { id: 'tap', name: 'Tập tễnh', desc: 'Mới cầm cơ, thấy bi là đánh.', aimErr: 0.0160, powErr: 0.20, spinErr: 0.08, lookahead: 0, targets: 2, mc: 1, whim: 0.35, safe: false, maxSpin: 0.15, breakSpeed: 4.4, budget: 500, cue: 'quan', breakCue: 'quan' },
+    { id: 'quan', name: 'Dân quán', desc: 'Ăn được bi dễ, chưa biết đi vị trí.', aimErr: 0.0085, powErr: 0.15, spinErr: 0.062, lookahead: 0, targets: 3, mc: 2, whim: 0.18, safe: false, maxSpin: 0.25, breakSpeed: 5.2, budget: 700, cue: 'phong', breakCue: 'phong' },
+    { id: 'kha', name: 'Tay khá', desc: 'Biết trô, cule và bắt đầu tính bi kế.', aimErr: 0.0054, powErr: 0.11, spinErr: 0.048, lookahead: 1, targets: 3, mc: 3, whim: 0.09, safe: true, maxSpin: 0.35, breakSpeed: 6.0, budget: 1000, cue: 'mem', breakCue: 'phacung' },
+    { id: 'tinh', name: 'Cao thủ tỉnh', desc: 'Ăn chắc, thủ kín, ít khi biếu bàn.', aimErr: 0.0035, powErr: 0.08, spinErr: 0.036, lookahead: 1, targets: 4, mc: 4, whim: 0.04, safe: true, maxSpin: 0.42, breakSpeed: 6.7, budget: 1300, cue: 'ghep', breakCue: 'phacung' },
+    { id: 'quocgia', name: 'Kiện tướng quốc gia', desc: 'Dọn bàn thường xuyên.', aimErr: 0.0023, powErr: 0.058, spinErr: 0.027, lookahead: 2, targets: 4, mc: 5, whim: 0.015, safe: true, maxSpin: 0.46, breakSpeed: 7.2, budget: 1600, cue: 'carbon', breakCue: 'phacarbon' },
+    { id: 'pro', name: 'Chuyên nghiệp quốc tế', desc: 'Một lỗi của bạn là một ván của họ.', aimErr: 0.0016, powErr: 0.044, spinErr: 0.02, lookahead: 2, targets: 5, mc: 6, whim: 0.006, safe: true, maxSpin: 0.48, breakSpeed: 7.6, budget: 1900, cue: 'carbon', breakCue: 'phacarbon' },
+    { id: 'vodich', name: 'Vô địch thế giới', desc: 'Gần như không trượt.', aimErr: 0.00065, powErr: 0.024, spinErr: 0.011, lookahead: 2, targets: 6, mc: 7, whim: 0, safe: true, maxSpin: 0.48, breakSpeed: 8.0, budget: 2200, cue: 'rong', breakCue: 'phacarbon' }
   ];
   const levelOf = id => LEVELS.find(l => l.id === id) || LEVELS[2];
   const now = () => (globalThis.performance ? performance.now() : Date.now());
@@ -466,5 +466,8 @@
     return D.options[0].id;
   }
 
-  B.AI = { LEVELS, levelOf, think, decide, minElev, listPots, fallback };
+  // Máy đồng ý xếp lại khi cả hai đã bế tắc (mỗi bên >= 3 lượt liên tiếp không có bi rơi)
+  function agreeRerack(world, g) { return !!g.canRerack; }
+
+  B.AI = { agreeRerack, LEVELS, levelOf, think, decide, minElev, listPots, fallback };
 })(globalThis.Bida = globalThis.Bida || {});
