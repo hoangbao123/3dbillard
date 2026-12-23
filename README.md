@@ -29,6 +29,7 @@ rồi vào http://localhost:8000. Thư viện three.js đã nằm sẵn trong `v
 | Điểm chạm | Kéo chấm trên hình bi cái, hoặc WASD. Trên: cule, dưới: trô, hai bên: áp phê |
 | Nâng cơ | Q / E |
 | Góc nhìn | 1, 2, 3, 4 hoặc V |
+| Nhìn toàn bàn từ trên | Giữ T, hoặc giữ nút Toàn bàn; thả ra về góc cũ |
 | Xoa lơ | C |
 
 ## Mã nguồn
