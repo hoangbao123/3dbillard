@@ -191,7 +191,7 @@
     panel('Cài đặt', sl('volume', 'Âm lượng', s.volume, 0, 1, .05) +
       fld('Tiếng quán', seg('s.ambience', ONOFF, s.ambience), 'Tiếng nền rất nhỏ như đang ngồi trong quán bida.') +
       fld('Đồ hoạ', seg('s.quality', [['low', 'Nhẹ'], ['medium', 'Vừa'], ['high', 'Đẹp']], s.quality), 'Chọn Nhẹ nếu hình bị giật.') +
-      fld('Cách đánh', seg('s.stroke', [['set', 'Đặt lực rồi bấm Đánh'], ['pull', 'Kéo và thả']], s.stroke), 'Đặt lực: chạm thanh lực tới mức muốn, kéo để chỉnh tinh, rồi bấm nút Đánh. Kéo và thả: kéo ngón tay ra xa chỗ vừa chạm, xuống dưới hoặc chéo vào bàn, càng xa càng mạnh. Thả tay là đánh, kéo về chỗ cũ là thôi.') +
+      fld('Cách đánh', seg('s.stroke', [['set', 'Đặt lực rồi bấm Đánh'], ['pull', 'Kéo và thả']], s.stroke), 'Đặt lực: chạm thanh lực tới mức muốn, kéo để chỉnh tinh, rồi bấm nút Đánh. Kéo và thả: kéo ngón tay ra xa chỗ vừa chạm, xuống dưới, ngang hoặc chéo vào bàn, càng xa càng mạnh. Thả tay là đánh, kéo về chỗ cũ là thôi.') +
       sl('sens', 'Độ nhạy xoay cơ', s.sens, .3, 2.5, .1, 'Kéo ngang trên bàn để xoay cơ, kéo chậm thì xoay tinh hơn.') +
       sl('push', 'Độ nhạy đẩy cơ thật', s.push, .4, 2.5, .1, 'Dùng khi giữ phím cách hoặc chuột phải rồi đẩy chuột.') +
       fld('Rung khi chạm bi', seg('s.haptic', ONOFF, s.haptic), 'Chỉ có trên điện thoại hỗ trợ rung.') +
@@ -249,14 +249,13 @@
   const ZONES = [[.275, 12.5, 'nhẹ'], [.525, 40, 'vừa'], [.85, 65, 'mạnh'], [2, 92, 'phá']], zone = p => ZONES.find(z => p <= z[0])[2]; // [tới mức, chỗ đặt chữ %, tên]
   function buildPower() {
     const el = $('power');
-    el.innerHTML = `<div class="hd"><span class="v" id="pwV">0%</span><span id="pwN"></span></div><small id="pwS"></small><div class="mid"><div class="zn" aria-hidden="true">${ZONES.map(z => `<span style="top:${z[1]}%">${z[2]}</span>`).join('')}</div><div class="pm"><button type="button" id="pwDn" tabindex="-1" aria-label="Bớt 1% lực">−<i>nhẹ</i></button><button type="button" id="pwUp" tabindex="-1" aria-label="Thêm 1% lực">+<i>mạnh</i></button></div><div class="trk" id="pwT" role="slider" tabindex="0" aria-label="Lực đánh" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="pwI"></i><svg viewBox="0 0 16 300" preserveAspectRatio="none" aria-hidden="true"><g id="pwC"><path d="M5.500 6h5v5h-5z" fill="#7cc0e6"/><path d="M5.500 11h5v7h-5z" fill="#f3ead6"/><path d="M5.500 18h5L12 300H4z" fill="#c99f63"/></g></svg><u></u><b id="pwM"></b></div></div><button class="btn pri" id="pwGo" data-act="shoot">Đánh</button>`;
+    el.innerHTML = `<div class="hd"><span class="v" id="pwV">0%</span><span id="pwN"></span></div><small id="pwS"></small><div class="mid"><div class="zn" aria-hidden="true">${ZONES.map(z => `<span style="top:${z[1]}%">${z[2]}</span>`).join('')}</div><div class="pm"><button type="button" id="pwDn" tabindex="-1" aria-label="Bớt 1% lực">−<i>nhẹ</i></button><button type="button" id="pwUp" tabindex="-1" aria-label="Thêm 1% lực">+<i>mạnh</i></button></div><div class="trk" id="pwT" role="slider" tabindex="0" aria-label="Lực đánh" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="pwI"></i><svg viewBox="0 0 16 300" preserveAspectRatio="none" aria-hidden="true"><g id="pwC"><path d="M5.500 6h5v5h-5z" fill="#7cc0e6"/><path d="M5.500 11h5v7h-5z" fill="#f3ead6"/><path d="M5.500 18h5L12 300H4z" fill="#c99f63"/></g></svg><u></u><b id="pwM"></b></div></div><button class="btn pri" id="pwGo" data-act="shoot">Đánh</button><p id="pwH" hidden>Sắp hết chỗ. Kéo ngang hoặc chéo vào bàn để mạnh thêm.</p>`;
     const T = $('pwT'); let id = null, x0 = 0, y0 = 0, mv = false, near = false, val0 = 0, now = 0, span = 1;
-    // Kéo và thả: tính theo quãng ngón tay rời khỏi chỗ đặt, hướng nào cũng được, 280 px là hết sức (rãnh dài thì hơn).
-    // Hướng đang kéo mà gần mép màn hình thì phần cuối dốc dần lên để tới mép vẫn được 100%; phần nhẹ và vừa vẫn mịn.
-    const val = e => {
-      const dx = e.clientX - x0, dy = e.clientY - y0, d = Math.hypot(dx, dy); if (d < 1) return 0;
-      const rx = dx > 0 ? (innerWidth - x0) / dx : dx < 0 ? x0 / -dx : Infinity, ry = dy > 0 ? (innerHeight - y0) / dy : dy < 0 ? y0 / -dy : Infinity, r = clamp(Math.min(rx, ry) * d - 8, 60, span);
-      return clamp(d / span + (1 - r / span) * (d / r) ** 4, 0, 1);
+    // Kéo và thả: tính theo quãng ngón tay rời khỏi chỗ đặt, mỗi px như nhau ở mọi hướng và mọi mức, 280 px là hết sức (rãnh dài thì hơn).
+    // Hướng đang kéo mà sắp chạm mép màn hình thì hiện gợi ý kéo ngang hoặc chéo vào bàn; phía đó luôn đủ chỗ tới 100%.
+    const val = e => clamp(Math.hypot(e.clientX - x0, e.clientY - y0) / span, 0, 1), hint = e => {
+      const dx = e.clientX - x0, dy = e.clientY - y0, d = Math.hypot(dx, dy) || 1, rx = dx > 0 ? (innerWidth - x0) / dx : dx < 0 ? x0 / -dx : Infinity, ry = dy > 0 ? (innerHeight - y0) / dy : dy < 0 ? y0 / -dy : Infinity, room = Math.min(rx, ry) * d; // tới mép theo hướng đang kéo
+      $('pwH').hidden = !(room < span && room - d < Math.max(44, room * .4));
     }, abs = e => { const r = T.getBoundingClientRect(); return clamp((e.clientY - r.top) / r.height, 0.02, 1); };
     // Kiểu 'set': chạm thì vạch nhảy tới đó, kéo thì chỉnh tương đối, tối đa 0,35% mỗi px nên rãnh ngắn vẫn đặt được từng phần trăm.
     // Chạm ngay chỗ vạch đang đứng (hoặc chạm vào con số) thì chỉ nắm lấy vạch, không làm nó nhảy.
@@ -265,9 +264,9 @@
       if (id != null || e.target.closest('button') || !H.power('start', 0)) return; id = e.pointerId; x0 = e.clientX; y0 = e.clientY; mv = false; span = Math.max(280, T.clientHeight * .86); try { el.setPointerCapture(id); } catch (x) { /* */ } e.preventDefault();
       if (stroke !== 'set') return; const r = T.getBoundingClientRect(), on = e.clientY > r.top - 8 && e.clientY < r.bottom + 8; now = cur(); near = on && Math.abs(e.clientY - r.top - now * r.height) < 9; if (on && !near) plan(abs(e)); val0 = now;
     });
-    el.addEventListener('pointermove', e => { if (e.pointerId !== id) return; if (stroke === 'set' ? Math.abs(e.clientY - y0) > 2 : Math.hypot(e.clientX - x0, e.clientY - y0) > 5) mv = true; if (!mv) return; if (stroke === 'set') return plan(val0 + (e.clientY - y0) * Math.min(.0035, 1 / T.clientHeight)); H.power('move', val(e)); });
-    el.addEventListener('pointerup', e => { if (e.pointerId !== id) return; id = null; if (stroke === 'set') { if (near && !mv) plan(abs(e)); return; } if (!mv) H.power('plan', abs(e)); else H.power('end', val(e)); });
-    el.addEventListener('pointercancel', e => { if (e.pointerId === id) { id = null; H.power('cancel', 0); } });
+    el.addEventListener('pointermove', e => { if (e.pointerId !== id) return; if (stroke === 'set' ? Math.abs(e.clientY - y0) > 2 : Math.hypot(e.clientX - x0, e.clientY - y0) > 5) mv = true; if (!mv) return; if (stroke === 'set') return plan(val0 + (e.clientY - y0) * Math.min(.0035, 1 / T.clientHeight)); H.power('move', val(e)); hint(e); });
+    el.addEventListener('pointerup', e => { if (e.pointerId !== id) return; id = null; $('pwH').hidden = true; if (stroke === 'set') { if (near && !mv) plan(abs(e)); return; } if (!mv) H.power('plan', abs(e)); else H.power('end', val(e)); });
+    el.addEventListener('pointercancel', e => { if (e.pointerId === id) { id = null; $('pwH').hidden = true; H.power('cancel', 0); } });
     // −1, +1: giữ thì lặp
     for (const [b, d] of [['pwDn', -1], ['pwUp', 1]]) {
       const q = $(b); let t = 0; const stop = () => { clearTimeout(t); t = 0; }, go = ms => { if (!H.power('start', 0)) return stop(); H.power('step', d); t = setTimeout(() => go(60), ms); };

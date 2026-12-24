@@ -549,7 +549,7 @@
   }
   function settle() {
     if (S.drill) return settleDrill();
-    if (!S.g) { S.phase = 'result'; UI.alt(`<div><h3>${S.m.miscue ? 'Trượt cơ' : UI.spinName(S.shot.a, S.shot.b, S.shot.elev)}</h3>${UI.metrics(metrics())}</div><div class="row"><button class="btn" data-act="replay">${UI.icons.replay}Xem lại</button><button class="btn" data-act="retry">${UI.icons.redo}Đánh lại</button>${S.lesson ? '<button class="btn pri" data-act="lessonBack">Về bài học</button>' : '<button class="btn pri" id="goOn" data-act="goOn">Cú tiếp</button>'}</div>`); corner(); coach(); return; }
+    if (!S.g) { S.phase = 'result'; UI.alt(`<div><h3>${S.m.miscue ? 'Trượt cơ' : UI.spinName(S.shot.a, S.shot.b, S.shot.elev)}</h3>${UI.metrics(metrics())}</div><div class="row"><button class="btn" data-act="replay">${UI.icons.replay}Xem lại</button><button class="btn" data-act="retry">${UI.icons.redo}Đánh lại</button>${S.lesson ? '<button class="btn pri" data-act="lessonBack">Về bài học</button>' : '<button class="btn pri" id="goOn" data-act="goOn">Cú tiếp</button>'}</div>`); corner(); if (!(S.lesson && S.lesson.go.noPot)) coach(); return; }
     const g = S.g, i = g.turn, st = S.stats, out = g.evaluate(S.world, S.events, { call: S.callNow, pushOut: S.pushOut, before: S.beforeSnap });
     S.out = out;
     for (const id of out.spot || []) { const p = g.spotPosition(S.world, id); S.world.placeBall(id, p.x, p.z); }
@@ -936,7 +936,7 @@
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); UI.status('Mất kết nối với card đồ hoạ. Hãy tải lại trang' + (UI.noSave ? '.' : ', ván đang chơi đã được lưu.'), 'foul'); });
     UI.init({ act, pick, sound, spin: setSpin, fine: d => { S.fineT = performance.now(); turnAim(d * .00012); }, statusDone: () => { if (S.phase && S.phase.startsWith('ai-') && S.waitTxt) UI.status(S.waitTxt); },
       spinNow: () => S.aim, power: (k, v) => { if (k === 'start') { initAudio(); return S.phase === 'aim' && !S.paused && !S.replay; } if (S.phase !== 'aim') return; if (k === 'plan') setPower(v); else if (k === 'step') setPower((Math.round(S.aim.power * 100) + v) / 100); else if (k === 'move') setDrag(v); else if (k === 'cancel') setDrag(null); else if (v > .03) { setPower(v); shoot(v); } else setDrag(null); } });
-    if (data.lesson) { const q = data.lesson; T.cur = T.get(q.cur) ? q.cur : null; T.from = q.from && S.saves[q.from] ? q.from : null; for (const l of T.LESSONS) if (q.vals && q.vals[l.id]) T.vals[l.id] = Object.assign(T.defaults(l), q.vals[l.id]); }
+    if (data.lesson) { const q = data.lesson; T.cur = T.get(q.cur) ? q.cur : null; T.from = q.from && S.saves[q.from] ? q.from : null; for (const l of T.LESSONS) if (q.vals && q.vals[l.id]) T.vals[l.id] = T.fit(l, q.vals[l.id]); }
     bindInput(); toMenu(data.live ? null : data.panel);
     if (data.live) { const L = data.live; if (L.mode === 'free') { const id = data.lesson && T.get(data.lesson.on) && data.lesson.on; if (id) tryLesson(id); if (!id) startFree(L); else unpackBalls(S.world, L.balls); } else if (L.mode === 'drill' && B.Drills.LIST.some(d => d.id === L.drill)) startDrill(L.drill); else if (L.g) startMatch(L.mode, L.cfg, L); if (S.screen === 'game') reaim(L); }
     requestAnimationFrame(frame);

@@ -52,6 +52,29 @@
   function place(balls, s, rot, id, x, z) { const p = balls.find(b => b.id === id), c = Math.cos(rot), d = Math.sin(rot); return { balls: balls.map(b => ({ id: b.id, x: x + (b.x - p.x) * c - (b.z - p.z) * d, z: z + (b.x - p.x) * d + (b.z - p.z) * c })), shot: Object.assign({}, s, { dir: wrap((s.dir || 0) + rot) }) }; }
   // Đưa bi mục tiêu ra trước lỗ góc phải, cách d, sao cho hướng h (trong hình) chỉ vào giữa lỗ
   function toCorner(e, balls, s, h, d) { const p = e.table.pockets.find(q => q.kind === 'corner' && q.sx > 0 && q.sz > 0), g = Math.atan2(e.table.b, e.table.a) * 1.05; return place(balls, s, g - h, 1, p.aimX - d * Math.cos(g), p.aimZ - d * Math.sin(g)); }
+  // Góc nâng cán nhỏ nhất mà bàn cho phép ở thế này: cùng luật với cây cơ trên bàn (B.AI.minElev, scene.clearElev)
+  const lift = (e, balls, s) => { if (!B.AI) return s.elev || 0; const w = world(e, balls, true); return Math.max(s.elev || 0, B.AI.minElev(w, s.dir || 0, s.b || 0, s.a || 0)); };
+  // Đặt cú của bài 4 lên bàn thật sao cho bi cái có chỗ chạy hết quãng: bi mục tiêu hướng vào băng, đường bi xiên để nó không dội ngược lại.
+  // Thử lần lượt vài chỗ đặt, lấy chỗ đầu tiên bi cái dừng mà không chạm gì; không có thì lấy chỗ chạy được xa nhất trước khi tới băng.
+  function layout(e, bs, s, want, half) {
+    const A = e.table.a, Z = e.table.b, D = bs[1].x, back = want < 0 && !half, U = back ? [1.02 - D, .8 - D, .55 - D, -.2] : [clamp(.95 - D - want, -1.12, -.3), -1.12, -.95, -.7, -.4], L = []; let best = null;
+    if (half) L.push(toCorner(e, bs, s, half, .55));
+    // cú không cần nhiều chỗ thì đứng xa băng sau, cán cơ đỡ phải nâng
+    for (const z0 of [0, .14, -.14]) for (const t of [10, 15, 20, 6]) for (const u of U) { const r = t * DEG; L.push(place(bs, s, r, 0, Math.max(-1.12, u) * Math.cos(r), z0 + Math.max(-1.12, u) * Math.sin(r))); }
+    for (const q of L) {
+      const w = world(e, q.balls, true); if (!q.balls.every(b => Math.abs(b.x) < A - R - .01 && Math.abs(b.z) < Z - R - .01 && w.canPlace(b.id, b.x, b.z))) continue;
+      const g = Object.assign({}, q.shot, { elev: lift(e, q.balls, q.shot) }), m = shoot(e, q.balls, g, true, { maxT: 40 }), hit = m.ev.findIndex(x => x.type === 'ball'); if (hit < 0) continue;
+      const c = m.F[m.F.length - 1][0], p = m.ev[hit], o = q.balls[1], n = Math.atan2(o.z - p.z, o.x - p.x), at = { x: o.x - 2 * R * Math.cos(n), z: o.z - 2 * R * Math.sin(n) };
+      const next = m.ev.slice(hit + 1).find(x => x.type === 'cushion' ? x.ball === 0 : x.type === 'ball'); // việc đầu tiên xảy ra với bi cái sau khi chạm bi mục tiêu
+      if (c.s === 'pocketed' || c.s === 'off' || next && next.type === 'ball' || next && next.kind !== 'rail' || m.ev.slice(0, hit).some(x => x.type === 'cushion')) continue;
+      const end = next ? m.F[Math.min(m.F.length - 1, Math.max(0, Math.round(next.t / m.dt)))][0] : c, run = hyp(end.x - at.x, end.z - at.z), r = { q, g, m, at, rail: next || null, run, rot: wrap(g.dir - (s.dir || 0)) };
+      if (next && half) { const k = m.F.findIndex((f, i) => i * m.dt > p.t + .01 && f[0].s === 'roll'); if (k < 0 || k * m.dt > next.t) continue; } // phải kịp lăn đều thì mới thấy được góc lệch
+      if (!next) return r; if (!best || run > best.run + .02) best = r; if (run > (half ? .9 : back ? 1.9 : 2.1 - D)) return best;
+    }
+    return best;
+  }
+  // Đưa khung hình ghi trên bàn thật về hệ của hình trong bài (bi cái đánh sang phải)
+  function toLesson(F, r, b0) { const c = Math.cos(r.rot), d = Math.sin(r.rot), y = [0, Math.sin(r.rot / 2), 0, Math.cos(r.rot / 2)], o = r.q.balls[0], P = (x, z) => ({ x: b0.x + (x - o.x) * c + (z - o.z) * d, z: b0.z - (x - o.x) * d + (z - o.z) * c }); return { P, F: F.map(f => f.map(b => Object.assign({}, b, P(b.x, b.z), { vx: b.vx * c + b.vz * d, vz: -b.vx * d + b.vz * c, q: qm(y, b.q) }))) }; }
   const num = (label, game, ideal, unit, d, why, idl) => ({ label, game, ideal, unit, d: d == null ? 1 : d, why, idl });
   // Trượt tới khi lăn đều: công thức chung cho bi có tốc độ v và xoáy k (k = ωR/v)
   const rollSpeed = (v, k) => v * (5 + 2 * k) / 7;
@@ -71,7 +94,7 @@
       let d = 0; for (let i = 1; i < m.F.length; i++) d += hyp(m.F[i][0].x - m.F[i - 1][0].x, m.F[i][0].z - m.F[i - 1][0].z);
       const vi = speed * (1 + c.eff) / (1 + M / c.mass), g = pr.g, di = slideDist(vi, 0, pr.muSlide * g) + rollSpeed(vi, 0) ** 2 / (2 * pr.muRoll * g), rails = m.ev.filter(q => q.type === 'cushion').length, lap = 2 * (e.table.a - R);
       return Object.assign(m, { d, rails, lap, speed, nums: [num('Đầu cơ', speed * KMH, null, 'km/h'), num('Bi cái', m.v0 * KMH, vi * KMH, 'km/h', 1, 'Đánh lệch tâm thì một phần lực thành xoáy, bi chạy chậm hơn.'),
-        num('Quãng chạy', d, di, 'm', d < 1 ? 2 : 1, rails ? `Công thức coi mặt bàn dài vô tận. Trên bàn thật bi đã chạm băng ${rails} lần, mỗi lần mất một phần tốc độ.` : 'Sai khác nhỏ do bi rời cơ hơi nảy trên nỉ.')],
+        num('Quãng chạy', d, di, 'm', d < 1 ? 2 : 1, rails ? `Công thức coi mặt bàn dài vô tận. Trên bàn thật bi đã chạm băng ${rails} lần, mỗi lần mất một phần tốc độ.` : 'Khác nhau chút ít vì bi rời cơ hơi nảy trên nỉ.')],
         say: `Bi cái đi ${vn(m.v0 * KMH)} km/h, chạy ${d < 1 ? vn(d * 100, 0) + ' cm' : vn(d) + ' m'}${d > lap * .8 ? `, bằng ${vn(d / lap)} lượt dọc bàn` : ''}.`, go: { balls: [start], shot: s, p } });
     },
     text: 'Đầu cơ nặng hơn bi nhiều nên bi văng ra nhanh hơn chính đầu cơ. Sau đó nỉ và băng ăn dần tốc độ cho tới khi bi dừng.',
@@ -88,7 +111,7 @@
       const speed = e.speedOf(v.p / 100), s = { dir: 0, speed, b: v.b / 100 }, b0 = [{ id: 0, x: 0, z: 0 }], W = world(e, b0), mu = W.params.muSlide * W.params.g; strike(e, W, s); const c = W.getBall(0), v0 = len(c.vel), k = spinX(c), sd = slideDist(v0, k, mu);
       let n = 0; while (c.state === 'slide' && n++ < 9000) W.step(1 / 1000); const slide = c.pos.x, vr = len(c.vel);
       const span = Math.max(.35, slide * 1.7), m = shoot(e, b0, s, false, { maxT: 8, stop: w => w.getBall(0).pos.x > span * .985 }), at = m.F.findIndex(f => f[0].x >= slide - 1e-4), now = Math.abs(1 - k) < .06;
-      return Object.assign(m, { slide, span, k, at: at < 0 ? m.F.length - 1 : at, nums: [num('Lúc rời cơ', v0 * KMH, null, 'km/h'), num('Lúc lăn đều', vr * KMH, rollSpeed(v0, k) * KMH, 'km/h', 1, 'Khác nhau vì bi nảy nhẹ trên nỉ.'), num('Còn lại', 100 * vr / v0, 100 * rollSpeed(1, k), '%', 0, 'Khác nhau vì bi nảy nhẹ trên nỉ.'), num('Quãng trượt', slide * 100, sd * 100, 'cm', 0, 'Khác nhau vì bi nảy nhẹ trên nỉ.')],
+      return Object.assign(m, { slide, span, k, at: at < 0 ? m.F.length - 1 : at, nums: [num('Lúc rời cơ', v0 * KMH, null, 'km/h'), num('Lúc lăn đều', vr * KMH, rollSpeed(v0, k) * KMH, 'km/h', 1, 'Khác nhau vì bi nảy nhẹ trên nỉ.'), num('Tốc độ còn', 100 * vr / v0, 100 * rollSpeed(1, k), '%', 0, 'Khác nhau vì bi nảy nhẹ trên nỉ.'), num('Quãng trượt', slide * 100, sd * 100, 'cm', 0, 'Khác nhau vì bi nảy nhẹ trên nỉ.')],
         say: now ? 'Chạm cao đúng chừng này thì bi lăn đều ngay từ đầu, không trượt.' : `Bi trượt ${vn(slide * 100, 0)} cm rồi mới lăn đều. ${k > 1 ? 'Xoáy thừa đẩy bi nhanh thêm.' : k < 0 ? 'Xoáy ngược bị nỉ mài hết rồi mới đổi chiều.' : 'Nỉ vừa hãm bi vừa làm nó quay.'}`, go: { balls: [{ id: 0, x: -e.table.a * .55, z: 0 }], shot: s, p: v.p / 100 } });
     },
     text: 'Đánh giữa bi, bi cái lao đi mà chưa quay. Chỗ chạm nỉ bị kéo ngược lại nên bi chậm dần và bắt đầu quay, tới khi vừa khớp thì lăn đều.',
@@ -105,10 +128,10 @@
       const q = 1 - v.f / 100, cut = Math.asin(q), speed = e.speedOf(v.p / 100), d = .16, s = { speed, b: stunAt(e, d, speed, 0) }, bs = [{ id: 0, x: 0, z: 0 }, { id: 1, x: d + 2 * R * Math.cos(cut), z: 2 * R * q }], h = impact(e, bs, s), m = shoot(e, bs, s, false, { maxT: 1.2, stop: w => w.balls.every(b => hyp(b.pos.x - bs[1].x, b.pos.z - bs[1].z) > .36) });
       const ob = ang(h.o), sep = Math.abs(wrap(ob - ang(h.c))), v1 = len(h.before), full = q < .01, er = m.w.params.eBall;
       return Object.assign(m, { h, cut, full, nums: [num('Góc cắt', cut / DEG, null, '°'), num('Bi mục tiêu đi', ob / DEG, cut / DEG, '°', 1, 'Mặt hai bi cọ nhau kéo bi mục tiêu lệch khỏi đường nối tâm, xem bài Bi kéo bi.'),
-        num('Bi mục tiêu', len(h.o) * KMH, v1 * Math.cos(cut) * (1 + er) / 2 * KMH, 'km/h', 1, 'Khác nhau vì ma sát giữa hai bi.'), full ? num('Bi cái còn', len(h.c) * KMH, v1 * (1 - er) / 2 * KMH, 'km/h', 1, 'Khác nhau vì bi cái chưa hết xoáy hẳn.') : num('Hai bi tách', sep / DEG, 90, '°', 0, 'Bi nhựa không nảy tuyệt đối và hai mặt bi có cọ nhau, nên góc tách nhỏ hơn 90° một chút.')],
+        num('Bi mục tiêu', len(h.o) * KMH, v1 * Math.cos(cut) * (1 + er) / 2 * KMH, 'km/h', 1, 'Khác nhau vì ma sát giữa hai bi.'), full ? num('Bi cái còn', len(h.c) * KMH, v1 * (1 - er) / 2 * KMH, 'km/h', 1, 'Khác nhau vì bi cái chưa hết xoáy hẳn.') : num('Hai bi tách', sep / DEG, 90, '°', 0, 'Hai bi chạm nhau có hao một chút và mặt bi cọ vào nhau, nên góc tách nhỏ hơn 90° một chút.')],
         say: full ? 'Chạm đầy: bi cái trao gần hết tốc độ rồi đứng lại.' : `Chạm ${thick(v.f)}: cắt ${vn(cut / DEG, 0)}°, hai bi tách nhau ${vn(sep / DEG, 0)}°.`, go: Object.assign(toCorner(e, bs, s, ob, .75), { p: v.p / 100 }) });
     },
-    text: 'Lúc chạm, tốc độ bi cái chia làm hai phần. Phần dọc đường nối tâm trao cho bi mục tiêu, phần vuông góc bi cái giữ lại, nên hai bi tách nhau gần 90°.',
+    text: 'Lúc chạm, tốc độ bi cái chia làm hai phần. Phần đẩy thẳng vào bi mục tiêu thì trao cho nó, phần lướt ngang qua thì bi cái giữ lại. Vì thế hai bi tách nhau gần 90°. Đường nối tâm là đường thẳng qua tâm hai bi lúc chạm, bi mục tiêu đi theo đường này.',
     tip: 'Ngắm sao cho đường nối tâm chỉ vào lỗ. Muốn đoán bi cái đi đâu ở cú đứng, vẽ đường vuông góc với đường của bi mục tiêu.',
     eq: [['sin <i>φ</i> = <i>d</i>/(2<i>R</i>) = 1 − độ dày', 'Góc cắt. Chạm nửa bi là đúng 30°.'], ['<i>v</i><sub>mục tiêu</sub> = <i>v</i> cos <i>φ</i> · (1 + <i>e</i>)/2', 'Phần tốc độ dọc đường nối tâm.'], ['<i>v</i><sub>bi cái</sub> = <i>v</i> sin <i>φ</i>', 'Phần tốc độ vuông góc, bi cái giữ lại.']],
     sym: e => [['φ', 'góc cắt, giữa hướng bi cái tới và đường nối tâm'], ['d', 'khoảng lệch giữa đường bi cái và tâm bi mục tiêu'], ['R', 'bán kính bi'], ['v', 'tốc độ bi cái ngay trước khi chạm'], ['e', `độ nảy giữa hai bi, ${vn(e.pr.eBall, 2)} (1 là nảy tuyệt đối)`]],
@@ -117,22 +140,24 @@
   // ---------- 4 ----------
   L.push({
     id: 'cule', name: 'Cule, trô và đường bi cái', q: 'Sau khi chạm, bi cái đi tiếp, dừng hay lùi về?',
-    ctl: [P('b', 'Điểm chạm', -50, 50, 5, -45, hi), P('d', 'Khoảng cách', 20, 160, 5, 60, v => v + ' cm')], opt: { k: 'n', label: 'Kiểu chạm', list: [[0, 'Đầy bi'], [1, 'Nửa bi']], def: 0 }, seen: 'Bàn không băng, lực 60%.', rate: .7,
+    ctl: [P('b', 'Điểm chạm', -50, 50, 5, -45, hi), P('d', 'Khoảng cách', 20, 160, 5, 60, v => v + ' cm')], opt: { k: 'n', label: 'Kiểu chạm', list: [[0, 'Đầy bi'], [1, 'Nửa bi']], def: 0 }, seen: 'Lực 60%, cú này chạy trên bàn thật. Hình được xoay cho bi cái đánh sang phải.', rate: .7,
     model(v, e) {
       const q = v.n ? .5 : 0, cut = Math.asin(q), D = v.d / 100, p = .6, s = { speed: e.speedOf(p), b: v.b / 100 }, bs = [{ id: 0, x: 0, z: 0 }, { id: 1, x: D + 2 * R * Math.cos(cut), z: 2 * R * q }], h = impact(e, bs, s);
-      if (!h) return null; const m = shoot(e, bs, s, false, { maxT: 25 }), c = m.F.map(f => f[0]), end = c[c.length - 1], hi0 = Math.ceil(h.t / m.dt), pr = m.w.params;
-      let j = hi0 + 1; while (j < c.length - 1 && c[j].s !== 'roll') j++; const vv = c[Math.min(j, c.length - 1)], sp = hyp(vv.vx, vv.vz), go = end.x - h.x;
-      // lý tưởng: sau chạm giữ nguyên xoáy, rồi lăn đều với 5/7 tốc độ còn lại + 2/7 xoáy
+      if (!h) return null; const far = shoot(e, bs, s, false, { maxT: 25 }), Y = layout(e, bs, s, far.F[far.F.length - 1][0].x - h.x, v.n ? ang(h.o) : 0); if (!Y) return null;
+      const m = Y.m, tr = toLesson(m.F, Y, bs[0]), rail = Y.rail, hi0 = Math.ceil(m.ev.find(x => x.type === 'ball').t / m.dt); m.F = tr.F; s.elev = Y.g.elev; Object.assign(h, impact(e, bs, s));
+      const c = m.F.map(f => f[0]), stop = rail ? Math.max(hi0, Math.round(rail.t / m.dt)) : c.length - 1, end = c[stop], pr = m.w.params;
+      let j = hi0 + 1; while (j < c.length - 1 && c[j].s !== 'roll') j++; const vv = c[Math.min(j, c.length - 1)], sp = hyp(vv.vx, vv.vz), go = end.x - h.x, run = Y.run;
+      // theo công thức: sau chạm giữ nguyên xoáy, rồi lăn đều với 5/7 tốc độ còn lại + 2/7 xoáy
       const v1 = len(h.before), n = v1 * Math.cos(cut) * (1 - pr.eBall) / 2, t = v1 * Math.sin(cut), wx = -h.w.z * R, ix = (5 * (n * Math.cos(cut) + t * Math.sin(cut)) + 2 * wx) / 7, iz = 5 * (n * Math.sin(cut) - t * Math.cos(cut)) / 7;
       const curve = [], w = world(e, [bs[0]]); strike(e, w, s); const b = w.getBall(0); while (w.isMoving() && b.pos.x < 1.62) { curve.push([b.pos.x, spinX(b)]); w.step(1 / 120); }
       const K = h.k, dir = Math.atan2(vv.vz, vv.vx), why = 'Công thức bỏ qua ma sát giữa hai bi. Trong game, lúc chạm hai mặt bi cọ nhau, lấy bớt chút xoáy.';
-      const word = K > .9 ? 'đang lăn đều' : K > .12 ? 'đang quay tới' : K > -.12 ? 'gần như không xoáy' : 'còn xoáy ngược';
-      // khung hình vừa đủ thấy bi cái dừng (tối đa 1,2 m mỗi phía); bi ra khỏi khung hoặc đứng lại thì hết hình
-      const vx = [Math.min(-.5, Math.max(-1.2, go - .09)), Math.max(.62, Math.min(1.2, v.n ? 0 : go + .09))]; let z = c.length - 1; while (z > hi0 && hyp(c[z - 1].x - end.x, c[z - 1].z - end.z) < .002) z--; for (let i = hi0; i < z; i++) if (c[i].x - h.x > vx[1] + .05 || c[i].x - h.x < vx[0] - .05 || Math.abs(c[i].z - h.z) > .75) z = i; m.F = m.F.slice(0, z + 1); m.T = z * m.dt;
-      return Object.assign(m, { h, cut, curve, D, K, vx, dirF: dir, nums: [num('Xoáy lúc chạm', K * 100, null, '%', 0), v.n ? num('Bi cái đi lệch', Math.abs(dir) / DEG, Math.abs(Math.atan2(iz, ix)) / DEG, '°', 0, why) : num('Tốc độ sau đó', Math.sign(vv.vx) * sp * KMH, ix * KMH, 'km/h', 1, why), num('Bi cái dừng cách', hyp(go, end.z - h.z) * 100, null, 'cm', 0)],
-        say: `Tới nơi bi cái ${word}. ` + (v.n ? `Nó đi lệch ${vn(Math.abs(dir) / DEG, 0)}° so với hướng cũ.` : go > .03 ? `Nó chạy tiếp ${vn(go * 100, 0)} cm.` : go < -.03 ? `Nó lùi về ${vn(-go * 100, 0)} cm.` : 'Nó dừng gần như tại chỗ.'), go: Object.assign(toCorner(e, bs, s, ang(h.o), .55), { p }) });
+      const word = K > 1.1 ? 'đang quay nhanh hơn mức lăn đều' : K > .9 ? 'đang lăn đều' : K > .12 ? 'đang quay tới nhưng chưa đủ để lăn đều' : K > -.12 ? 'gần như không xoáy' : 'còn xoáy ngược';
+      // khung hình vừa đủ thấy bi cái dừng hoặc tới băng; bi ra khỏi khung, tới băng hoặc đứng lại thì hết hình
+      const vx = [Math.min(-.5, go - .12), Math.max(.62, v.n ? 0 : go + .12)]; let z = stop; while (z > hi0 && hyp(c[z - 1].x - end.x, c[z - 1].z - end.z) < .002) z--; for (let i = hi0; i < z; i++) if (c[i].x - h.x > vx[1] + .05 || c[i].x - h.x < vx[0] - .05 || Math.abs(c[i].z - h.z) > .75) z = i; m.F = m.F.slice(0, z + 1); m.T = z * m.dt;
+      return Object.assign(m, { h, cut, curve, run, rail: rail && { p: tr.P(rail.x, rail.z), a: (Math.abs(rail.x) > e.table.a - .02 ? Math.PI / 2 : 0) - Y.rot }, D, K, vx, dirF: dir, nums: [num('Xoáy lúc chạm', K * 100, null, '%', 0), v.n ? num('Bi cái đi lệch', Math.abs(dir) / DEG, Math.abs(Math.atan2(iz, ix)) / DEG, '°', 0, why) : num('Tốc độ sau đó', Math.sign(vv.vx) * sp * KMH, ix * KMH, 'km/h', 1, why), num(rail ? 'Bi cái chạy tới băng' : 'Bi cái dừng cách', run * 100, null, 'cm', 0)],
+        say: `Tới nơi bi cái ${word}. ` + (v.n ? `Nó đi lệch ${vn(Math.abs(dir) / DEG, 0)}° so với hướng cũ` + (rail ? `, chạy ${vn(run * 100, 0)} cm thì chạm băng.` : `, rồi dừng cách chỗ chạm ${vn(run * 100, 0)} cm.`) : rail ? `Nó ${go > 0 ? 'chạy tiếp' : 'lùi về'} ${vn(run * 100, 0)} cm thì chạm băng rồi bật ra.` : go > .03 ? `Nó chạy tiếp ${vn(go * 100, 0)} cm.` : go < -.03 ? `Nó lùi về ${vn(-go * 100, 0)} cm.` : 'Nó dừng gần như tại chỗ.'), go: { balls: Y.q.balls, shot: Y.g, p, noPot: true } }); // noPot: bi mục tiêu cố ý vào băng, đừng khuyên cách ăn nó
     },
-    text: 'Va chạm lấy đi tốc độ nhưng không lấy xoáy. Còn xoáy tới thì bi cái chạy tiếp, còn xoáy ngược thì lùi về. Xoáy 100% là lăn đều, 0% là trượt không xoáy.',
+    text: 'Chạm đầy bi thì bi cái mất gần hết tốc độ, nhưng xoáy vẫn còn. Còn xoáy tới thì nó chạy tiếp, còn xoáy ngược thì nó lùi về. Xoáy 100% là lăn đều, 0% là trượt mà không quay.',
     tip: 'Trô mòn dần trên đường đi: bi mục tiêu càng xa càng phải đánh thấp và mạnh. Khi bi cái lăn đều, chạm từ một phần tư tới ba phần tư bi thì nó lệch chừng 30° so với hướng cũ.',
     eq: [['<i>v</i><sub>sau</sub> = 5<i>v</i>′/7 + 2<i>ω</i><i>R</i>/7', 'Tốc độ bi cái khi lăn đều trở lại. Chạm đầy bi thì v′ gần bằng 0, chỉ còn phần xoáy.'], ['tan <i>θ</i> = sin <i>φ</i> cos <i>φ</i> / (sin² <i>φ</i> + 2/5)', 'Góc lệch của bi cái đang lăn đều. Chạm nửa bi ra 34°, chạm một phần tư hoặc ba phần tư ra 27°.']],
     sym: () => [['v′', 'tốc độ bi cái ngay sau va chạm'], ['ωR', 'tốc độ mặt bi do xoáy, dương là cule, âm là trô'], ['θ', 'góc giữa hướng cũ và hướng mới của bi cái'], ['φ', 'góc cắt']],
@@ -141,7 +166,7 @@
   // ---------- 5 ----------
   L.push({
     id: 'bang', name: 'Áp phê và băng', q: 'Vì sao áp phê làm bi bật khỏi băng khác hẳn?',
-    ctl: [P('a', 'Áp phê', -50, 50, 5, 40, v => side(v, 'thuận', 'nghịch')), P('g', 'Góc vào', 10, 65, 5, 35, v => v + '°')], seen: 'Lực 40%. Vạch mờ là khi không áp phê. Góc đo từ đường vuông góc với băng.', rate: .6,
+    ctl: [P('a', 'Áp phê', -50, 50, 5, 40, v => side(v, 'thuận', 'nghịch')), P('g', 'Góc vào', 10, 65, 5, 35, v => v + '°')], seen: 'Lực 40%. Vạch mờ là khi không áp phê. Góc đo từ đường vuông góc với băng. Góc ra và tốc độ còn đo lúc bi đã lăn đều sau băng.', rate: .6,
     model(v, e) {
       const T = e.table, g = v.g * DEG, p = .4, D = .5, hx = T.a * .42, z1 = -T.b + R, start = { id: 0, x: hx - Math.tan(g) * D, z: z1 + D }, dir = g - Math.PI / 2;
       const one = a => {
@@ -149,33 +174,34 @@
         const m = shoot(e, [start], s, true, { maxT: 6, stop: (w, ev) => ev.filter(q => q.type === 'cushion').length > 1 }), w = world(e, [start], true); strike(e, w, s); const c = w.getBall(0); let b4 = null, f = 0;
         while (!f && w.isMoving()) { b4 = { x: c.vel.x, z: c.vel.z }; f = w.simulate(1 / 480).some(q => q.type === 'cushion'); }
         const af = { x: c.vel.x, z: c.vel.z }; while (w.isMoving() && c.state === 'slide' && !w.simulate(1 / 480).some(q => q.type === 'cushion')); // hết trượt mới là đường người chơi thấy
-        const last = { x: c.vel.x, z: c.vel.z }, F = m.F.slice(0, -1); return Object.assign(m, { s, F, T: (F.length - 1) * m.dt, in: Math.atan2(b4.x, -b4.z), out: Math.atan2(last.x, last.z), now: Math.atan2(af.x, af.z), keep: len(af) / len(b4), hx: hx, z1 });
+        const last = { x: c.vel.x, z: c.vel.z }, F = m.F.slice(0, -1); return Object.assign(m, { s, F, T: (F.length - 1) * m.dt, in: Math.atan2(b4.x, -b4.z), out: Math.atan2(last.x, last.z), now: Math.atan2(af.x, af.z), keep: len(last) / len(b4), hx: hx, z1 });
       };
-      const m = one(v.a / 100), z = v.a ? one(0) : m, dif = (m.out - z.out) / DEG;
-      return Object.assign(m, { ref: z, g, dif, nums: [num('Góc vào', m.in / DEG, null, '°', 0), num('Góc ra', m.out / DEG, m.in / DEG, '°', 0, 'Vào bao nhiêu ra bấy nhiêu chỉ đúng với gương. Cao su lún rồi nảy yếu hơn, băng cọ vào bi, và sau khi bật bi còn trượt cong trên nỉ.', 'như gương'), num('Tốc độ còn', m.keep * 100, null, '%', 0), num('Không áp phê', z.out / DEG, null, '°', 0)],
-        say: v.a < 0 && dif > -1 ? `Vào xiên thế này, áp phê nghịch không khép được góc: ra ${vn(m.out / DEG, 0)}° (không áp phê: ${vn(z.out / DEG, 0)}°). Bi chỉ chậm lại, còn ${vn(m.keep * 100, 0)}% tốc độ.` : v.a ? `Áp phê ${v.a > 0 ? 'thuận' : 'nghịch'} làm góc ra ${dif > 0 ? 'mở thêm' : 'khép lại'} ${vn(Math.abs(dif), 0)}°, bi còn ${vn(m.keep * 100, 0)}% tốc độ sau băng (không áp phê: ${vn(z.keep * 100, 0)}%).` : `Không áp phê: vào ${vn(m.in / DEG, 0)}°, ra ${vn(m.out / DEG, 0)}°.`, go: { balls: [start], shot: m.s, p } });
+      const m = one(v.a / 100), z = v.a ? one(0) : m, dif = (m.out - z.out) / DEG, rev = m.out < -.5 * DEG, nm = v.a > 0 ? 'thuận' : 'nghịch', left = `bi còn ${vn(m.keep * 100, 0)}% tốc độ (không áp phê: ${vn(z.keep * 100, 0)}%)`;
+      return Object.assign(m, { ref: z, g, dif, nums: [num('Góc vào', m.in / DEG, null, '°', 0), Object.assign(num('Góc ra', Math.abs(m.out) / DEG, m.in / DEG, '°', 0, 'Vào bao nhiêu ra bấy nhiêu chỉ đúng với gương. Cao su lún rồi nảy yếu hơn, băng cọ vào bi, và sau khi bật bi còn trượt cong trên nỉ.', 'như gương'), { gnote: rev ? 'ngược về phía bi tới' : '' }), num('Tốc độ còn', m.keep * 100, null, '%', 0), num('Không áp phê', z.out / DEG, null, '°', 0)],
+        say: !v.a ? `Không áp phê: vào ${vn(m.in / DEG, 0)}°, ra ${vn(m.out / DEG, 0)}°, bi còn ${vn(m.keep * 100, 0)}% tốc độ.` : rev ? `Áp phê nghịch mạnh làm bi bật ngược về phía bi tới, ${vn(-m.out / DEG, 0)}°, ${left}.` : Math.abs(dif) < 1 ? `Áp phê ${nm} ở đây gần như không đổi góc ra (${vn(m.out / DEG, 0)}°), ${left}.` : v.a < 0 && dif > 0 ? `Vào xiên thế này, áp phê nghịch không khép được góc: ra ${vn(m.out / DEG, 0)}° (không áp phê: ${vn(z.out / DEG, 0)}°), ${left}.` : `Áp phê ${nm} làm góc ra ${dif > 0 ? 'mở thêm' : 'khép lại'} ${vn(Math.abs(dif), 0)}°, ${left}.`, go: { balls: [start], shot: m.s, p } });
     },
-    text: 'Bi quay ngang thì mặt bi cọ vào băng như bánh xe. Áp phê thuận quay theo chiều bi đang chạy nên đẩy bi đi thêm, áp phê nghịch thì hãm lại.',
+    text: 'Bi quay ngang thì mặt bi cọ vào băng như bánh xe. Áp phê thuận quay theo chiều bi đang chạy nên đẩy bi đi thêm: một phần xoáy đổi thành tốc độ, bi giữ được nhiều hơn. Áp phê nghịch thì thường hãm lại.',
     tip: 'Áp phê thuận giữ tốc độ và mở góc, hợp khi cần bi cái chạy xa qua băng. Áp phê nghịch bó góc, hợp khi cần bi cái chậm lại. Bi sẽ bật sang bên phải bạn thì áp phê phải là thuận, bật sang trái thì áp phê trái là thuận.',
     eq: [['<i>v</i><sub>⊥</sub>′ = −<i>e</i> · <i>v</i><sub>⊥</sub>', 'Phần tốc độ đâm vào băng bật lại yếu hơn.'], ['<i>u</i> = <i>v</i><sub>∥</sub> − <i>ω</i><sub>z</sub><i>R</i>', 'Tốc độ cọ giữa mặt bi và băng. Áp phê thuận làm u nhỏ đi, hoặc đổi dấu để đẩy bi tới.'], ['|Δ<i>v</i><sub>∥</sub>| ≤ <i>μ</i>(1 + <i>e</i>)<i>v</i><sub>⊥</sub>', 'Ma sát chỉ đổi được chừng ấy tốc độ dọc băng.']],
     sym: e => [['v<sub>⊥</sub>, v<sub>∥</sub>', 'phần tốc độ vuông góc và dọc theo băng'], ['e', `độ nảy của băng, ${railSym(e)}`], ['ω<sub>z</sub>R', 'tốc độ mặt bi do áp phê'], ['μ', `ma sát giữa bi và băng, ${vn(e.pr.muCushion, 2)}`]],
     asp: .62, draw: drawRail
   });
   // ---------- 6 ----------
+  const BACK = .72, low = () => { const e = envOf({ cloth: 'fast', params: {} }); return Math.ceil(lift(e, [{ id: 0, x: -e.table.a * BACK, z: 0 }], {}) / DEG - 1e-6); }; // chỗ đặt bi cái khi thử trên bàn, và mức nâng cơ thấp nhất ở đó
   L.push({
     id: 'cong', name: 'Lệch cơ, đường cong, massé', q: 'Vì sao đánh áp phê thì bi không đi đúng hướng cơ?',
-    ctl: [P('a', 'Áp phê', -50, 50, 5, 40, v => side(v, 'phải', 'trái')), P('e', 'Nâng cơ', 0, 70, 1, 3, v => v + '°')], seen: 'Lực 35%. Vạch trắng đứt là hướng cơ.', rate: .7,
+    ctl: [P('a', 'Áp phê', -50, 50, 5, 40, v => side(v, 'phải', 'trái')), Object.defineProperties(P('e', 'Nâng cơ', 0, 70, 1, 3, v => v + '°'), { min: { get: low, enumerable: true }, def: { get: () => Math.max(3, low()), enumerable: true } })], get seen() { return `Lực 35%. Vạch trắng đứt là hướng cơ. Bi cái cách băng sau ${Math.round((1 - BACK) * B.Table.make({}).a * 100)} cm, nên cán cơ phải nâng ít nhất ${low()}° mới không chạm thành bàn.`; }, rate: .7,
     model(v, e) {
       const a = v.a / 100, el = v.e * DEG, p = .35, s = { dir: 0, speed: e.speedOf(p), a, elev: el }, b0 = [{ id: 0, x: 0, z: 0 }], m = shoot(e, b0, s, false, { maxT: 5, stop: w => w.getBall(0).pos.x > 1.45 }), F = m.F, i = F.findIndex(f => f[0].x >= 1);
       let z1 = null; if (i > 0) { const p0 = F[i - 1][0], p1 = F[i][0]; z1 = p0.z + (p1.z - p0.z) * (1 - p0.x) / (p1.x - p0.x || 1); }
       const w = world(e, b0); strike(e, w, s); const c = w.getBall(0); let n = 0; while (c.state !== 'roll' && w.isMoving() && n++ < 4000) w.step(1 / 240);
       const fin = len(c.vel) > .01 ? ang(c.vel) : null, sq = m.r.squirt, cor = Math.atan2(a * Math.sin(el) - Math.sin(sq), Math.cos(el) * Math.cos(sq)), lr = z => z > 0 ? 'phải' : 'trái';
       const N = [num('Bi lệch lúc rời cơ', Math.abs(sq) / DEG, null, '°'), num('Lệch ở 1 m', z1 == null ? null : Math.abs(z1) * 100, Math.tan(Math.abs(sq)) * 100, 'cm', 1, 'Số thứ hai coi như bi đi thẳng mãi. Thật ra cơ nâng lên thì xoáy bẻ đường bi cong ngược về phía áp phê.', 'nếu đi thẳng')];
-      N.push(num('Hướng cuối', fin == null ? null : Math.abs(fin) / DEG, Math.abs(cor) / DEG, '°', 1, 'Sai khác nhỏ do làm tròn bước tính.'));
+      N.push(num('Hướng cuối', fin == null ? null : Math.abs(fin) / DEG, Math.abs(cor) / DEG, '°', 1, 'Khác nhau chút ít vì máy tính đường bi từng bước nhỏ.'));
       const big = z1 != null && Math.abs(z1) > .004;
-      return Object.assign(m, { z1, sq, fin, nums: N, say: !a ? 'Không áp phê thì bi đi đúng hướng cơ, nâng cơ cũng vậy.' : z1 == null ? 'Bi cong gắt, không tới được mốc 1 m.' : !big ? 'Ở mốc 1 m, lệch lúc đầu và đường cong vừa bù cho nhau.' : `Ở mốc 1 m, bi lệch sang ${lr(z1)} ${vn(Math.abs(z1) * 100)} cm. ` + (z1 * a < 0 ? 'Lệch lúc rời cơ đang thắng.' : 'Đường cong đang thắng.'), go: { balls: [{ id: 0, x: -e.table.a * .72, z: 0 }, { id: 1, x: -e.table.a * .72 + 1, z: 0 }], shot: s, p } });
+      return Object.assign(m, { z1, sq, fin, nums: N, say: !a ? 'Không áp phê thì bi đi đúng hướng cơ, nâng cơ cũng vậy.' : z1 == null ? 'Bi cong gắt, không tới được mốc 1 m.' : !big ? 'Ở mốc 1 m, lệch lúc đầu và đường cong vừa bù cho nhau.' : `Ở mốc 1 m, bi lệch sang ${lr(z1)} ${vn(Math.abs(z1) * 100)} cm. ` + (z1 * a < 0 ? 'Lệch lúc rời cơ đang thắng.' : 'Đường cong đang thắng.'), go: { balls: [{ id: 0, x: -e.table.a * BACK, z: 0 }, { id: 1, x: -e.table.a * BACK + 1, z: 0 }], shot: s, p } });
     },
-    text: 'Đầu cơ chạm bên phải thì đẩy bi hơi lệch sang trái, và ngược lại. Khi cán cơ nâng lên, xoáy cọ vào nỉ kéo bi cong trở về phía áp phê. Nâng thật cao là massé.',
+    text: 'Đầu cơ chạm bên phải thì đẩy bi hơi lệch sang trái, và ngược lại. Khi cán cơ nâng lên, xoáy cọ vào nỉ kéo bi cong trở về phía áp phê. Dựng cơ thật cao cho bi vòng hẳn gọi là massé.',
     tip: 'Đánh áp phê thì giữ cán cơ thấp nhất có thể và chỉnh hướng bù phần lệch. Cơ ít lệch ghi rõ độ lệch trong Tủ cơ.',
     eq: [['tan <i>α</i> = 2,5<i>a</i>√(1 − <i>a</i>²) / (<i>K</i> + 2,5(1 − <i>a</i>²))', 'Góc lệch lúc rời cơ.'], ['tan <i>β</i> = (<i>a</i> sin <i>θ</i> − sin <i>α</i>) / (cos <i>θ</i> + <i>b</i>)', 'Hướng cuối của đường cong so với hướng cơ (Coriolis, 1835, thêm phần lệch α).']],
     sym: e => [['a, b', 'điểm chạm lệch ngang và lệch cao, tính theo bán kính bi'], ['θ', 'độ nâng của cán cơ'], ['K', `khối lượng bi so với phần đầu cơ tham gia va chạm. Cơ này lệch ${vn(e.spec.squirt)}° khi chạm lệch nửa bán kính, suy ra K ≈ ${vn(1.08253 / Math.tan(e.spec.squirt * DEG) - 1.875, 0)}`]],
@@ -190,11 +216,11 @@
       s.dir = strike(e, world(e, bs), s).squirt; for (let i = 0; i < 2; i++) { const t = impact(e, bs, s); s.dir += Math.asin(clamp((t ? Math.sin(cut) * Math.cos(cut) - Math.sin(t.line) * Math.cos(cut) : 0) * 2 * R / d / Math.max(.2, Math.cos(cut)), -.1, .1)); }
       const h = impact(e, bs, s), m = shoot(e, bs, s, false, { maxT: 1.6, stop: w => w.balls.every(b => hyp(b.pos.x - bs[1].x, b.pos.z - bs[1].z) > .36) }), thr = wrap(ang(h.o) - h.line), pr = m.w.params, off = Math.tan(thr); // hướng bi mục tiêu so với đường nối tâm
       const nx = Math.cos(h.line), nz = Math.sin(h.line), vnn = h.before.x * nx + h.before.z * nz, ut = -h.before.x * nz + h.before.z * nx - R * h.w.y, uy = R * (h.w.x * nz - h.w.z * nx), u = hyp(ut, uy), mu = pr.muB0 + pr.muB1 * Math.exp(-pr.muB2 * u), f = Math.min(mu, 2 * u / (7 * (1 + pr.eBall) * vnn));
-      const ideal = u > 1e-6 ? Math.atan(f * ut / u) : 0, half = e.table.pockets.find(x => x.kind === 'corner').mouth / 2, miss = Math.abs(off) > half - R, dirW = v.f >= 99 ? (thr < 0 ? 'sang trái' : 'sang phải') : thr < 0 ? 'cắt thiếu' : 'cắt quá', tiny = Math.abs(thr) < .25 * DEG;
-      return Object.assign(m, { h, cut, thr, off, half, nums: [num('Lệch khỏi nối tâm', Math.abs(thr) / DEG, Math.abs(ideal) / DEG, '°', 1, 'Công thức tính một lần chạm tức thời. Game còn tính bi chưa hết xoáy trước sau.'), num('Lệch sau 1 m', Math.abs(off) * 100, null, 'cm'), num('Lỗ cho phép', (half - R) * 100, null, 'cm')],
+      const ideal = u > 1e-6 ? Math.atan(f * ut / u) : 0, half = e.table.pockets.find(x => x.kind === 'corner').mouth / 2, miss = Math.abs(off) > half - R, dirW = v.f >= 99 ? (thr < 0 ? 'sang trái' : 'sang phải') : thr < 0 ? 'cắt thiếu: đi dày hơn chỗ ngắm' : 'cắt quá: đi mỏng hơn chỗ ngắm', tiny = Math.abs(thr) < .25 * DEG;
+      return Object.assign(m, { h, cut, thr, off, half, nums: [num('Lệch khỏi nối tâm', Math.abs(thr) / DEG, Math.abs(ideal) / DEG, '°', 1, 'Công thức coi hai bi chạm nhau trong tích tắc. Trong game, bi cái còn sót một chút xoáy tới hoặc xoáy ngược.'), num('Lệch sau 1 m', Math.abs(off) * 100, null, 'cm'), num('Lỗ cho phép', (half - R) * 100, null, 'cm')],
         say: tiny ? (v.a ? 'Áp phê vừa đủ: mặt bi cái lăn theo mặt bi kia, gần như không kéo lệch.' : 'Chạm đầy, không áp phê: không có gì kéo lệch.') : `Bi mục tiêu đi lệch ${vn(Math.abs(thr) / DEG)}° (${dirW}), sau 1 m là ${vn(Math.abs(off) * 100)} cm. ` + (miss ? 'Chừng đó đủ trượt lỗ góc.' : 'Lỗ góc còn nhận được.'), go: Object.assign(toCorner(e, bs, s, h.line, 1), { p }) });
     },
-    text: 'Lúc chạm, mặt bi cái quệt ngang mặt bi mục tiêu và kéo nó theo. Vì thế bi mục tiêu lệch vài độ khỏi đường nối tâm, thường thành cắt thiếu.',
+    text: 'Lúc chạm, mặt bi cái quệt ngang mặt bi mục tiêu và kéo nó theo. Vì thế bi mục tiêu lệch vài độ khỏi đường nối tâm, thường thành cắt thiếu, tức là bi đi dày hơn chỗ ngắm.',
     tip: 'Cú cắt chậm thì ngắm mỏng hơn một chút để bù. Áp phê ngoài vừa đủ thì mặt bi hết quệt và bi đi thẳng. Chưa đủ thì vẫn bị kéo, ở cú mỏng còn kéo mạnh hơn; quá tay thì bi lệch sang phía kia. Thử kéo thanh Áp phê để tìm mức vừa.',
     eq: [['tan <i>δ</i> = min(<i>μ</i>, 2<i>u</i> / (7(1 + <i>e</i>)<i>v</i><sub>n</sub>))', 'Độ lệch: ma sát kéo được tối đa μ, hoặc tới khi hai mặt bi hết trượt lên nhau.'], ['<i>u</i> = <i>v</i> sin <i>φ</i> − <i>ω</i><sub>z</sub><i>R</i>', 'Tốc độ quệt ngang. Áp phê ngoài vừa đủ làm u = 0.'], ['<i>μ</i> = <i>b</i><sub>0</sub> + <i>b</i><sub>1</sub>e<sup>−<i>b</i><sub>2</sub><i>u</i></sup>', 'Quệt càng nhanh thì ma sát càng nhỏ, nên cú chậm bị kéo nhiều hơn.']],
     sym: e => [['δ', 'góc lệch của bi mục tiêu khỏi đường nối tâm'], ['v<sub>n</sub>', 'phần tốc độ bi cái dọc đường nối tâm'], ['φ', 'góc cắt'], ['ω<sub>z</sub>R', 'tốc độ mặt bi do áp phê'], ['e', `độ nảy giữa hai bi, ${vn(e.pr.eBall, 2)}`], ['b<sub>0</sub>, b<sub>1</sub>, b<sub>2</sub>', `số đo của bi nhựa: ${vn(e.pr.muB0, 3)}; ${vn(e.pr.muB1, 3)}; ${vn(e.pr.muB2, 2)}`]],
@@ -216,7 +242,7 @@
         a = c; if (n % 8 === 0 || !w.isMoving()) S.push([n * h, ...EK.map(k => out[k[0]] / E0)]);
       }
       const N = EK.filter(k => k[0] !== 'lo' || out.lo > E0 * .002).map(k => Object.assign(num(k[1], 100 * out[k[0]] / E0, null, '%', 0), { key: k[0] })), top = N.slice().sort((x, y) => y.game - x.game);
-      return Object.assign(m, { S, out, E0, nums: N, say: `Cú này bi cái mang ${vn(E0, 2)} jun. Lấy nhiều nhất: ${top[0].label.toLowerCase()} ${vn(top[0].game, 0)}%, rồi tới ${top[1].label.toLowerCase()} ${vn(top[1].game, 0)}%.`, go: { balls: bs, shot: s, p } });
+      return Object.assign(m, { S, out, E0, nums: N, say: `Cú này bi cái mang ${vn(E0, 2)} jun (đơn vị năng lượng). Mất nhiều nhất vào: ${top[0].label.toLowerCase()} ${vn(top[0].game, 0)}%, rồi tới ${top[1].label.toLowerCase()} ${vn(top[1].game, 0)}%.`, go: { balls: bs, shot: s, p } });
     },
     text: 'Bi chỉ có năng lượng từ cú đánh. Nỉ lấy dần suốt đường đi, còn mỗi lần chạm bi hay chạm băng thì mất hẳn một phần trong nháy mắt.',
     tip: 'Cú mạnh tốn phần lớn năng lượng vào băng và lúc trượt, cú nhẹ thì lăn hết trên nỉ. Vì vậy trên bàn thật, bi nhanh gấp đôi không chạy được xa gấp bốn.',
@@ -228,7 +254,8 @@
   const T = B.Theory = { LESSONS: L, EK, envOf, cur: null, vals: {}, from: null };
   T.get = id => L.find(l => l.id === id) || null;
   T.defaults = l => { const o = {}; for (const c of l.ctl) o[c.k] = c.def; if (l.opt) o[l.opt.k] = l.opt.def; return o; };
-  T.model = (id, v, o) => { const l = T.get(id), e = envOf(o); return l.model(Object.assign(T.defaults(l), v), e); };
+  T.fit = (l, v) => { const o = Object.assign(T.defaults(l), v); for (const c of l.ctl) o[c.k] = clamp(+o[c.k] || 0, c.min, c.max); return o; }; // giá trị cũ ngoài thanh trượt thì kéo về trong thanh
+  T.model = (id, v, o) => { const l = T.get(id), e = envOf(o); return l.model(T.fit(l, v), e); };
   T.params = e => world(e, []).params;
 
   // ============================== vẽ ==============================
@@ -286,6 +313,7 @@
     if (half) { const q = r * 14; line(G, gx, gy, gx + Math.sin(h.line) * q, gy - Math.cos(h.line) * q, C.cut, 1.5, [5, 5]); line(G, gx, gy, gx + Math.cos(-30 * DEG) * q * 1.3, gy + Math.sin(-30 * DEG) * q * 1.3, C.roll, 1.5, [5, 5]); }
     trail(G, V, m, 0, i, C.cue, { w: 2.5 }); trail(G, V, m, 1, i, C.obj, { a: .6 }); ring(G, gx, gy, r); if (i * m.dt >= h.t) ring(G, V.X(o.x), V.Y(o.z), r, C.obj);
     if (half) { text(G, 'cú đứng, vuông góc', gx + Math.sin(h.line) * r * 9 - 8, gy - Math.cos(h.line) * r * 11, { al: 'right', c: C.cut }); text(G, '30°', gx + r * 14, gy - r * 7.2, { c: C.roll, b: 1 }); }
+    if (m.rail) { const p = m.rail.p, x = V.X(p.x), y = V.Y(p.z), u = Math.cos(m.rail.a) * 900, v = Math.sin(m.rail.a) * 900; if (x > 0 && x < G.w && y > 0 && y < cut) { line(G, x - u, y - v, x + u, y + v, '#8a4a2e', 5); text(G, 'băng', clamp(x + (x > G.w / 2 ? -10 : 10), 4, G.w), cut - 10, { al: x > G.w / 2 ? 'right' : 'left', c: '#e0b59c' }); } else text(G, `băng cách chỗ chạm ${vn(m.run * 100, 0)} cm, ngoài hình`, 8, half ? 19 : cut - 10, { c: '#e0b59c' }); }
     ball(G, V, m.F[i][1], 1); ball(G, V, m.F[i][0], 0); g.restore();
     // xoáy còn lại theo quãng đường: cùng một cú, không có bi cản
     g.fillStyle = C.dark; g.fillRect(0, cut, G.w, G.h - cut); const x0 = G.w > 520 ? 106 : 88, x1 = G.w - 14, y0 = cut + 24, y1 = G.h - 28, X = d => x0 + (x1 - x0) * d / 1.6, Y = k => y1 - (y1 - y0) * (clamp(k, -1.3, 1.3) + 1.3) / 2.6, o2 = { bg: C.dark };
@@ -301,7 +329,7 @@
     line(G, hx, hy, hx, G.h - 8, C.mute, 1.5, [5, 5]); const q = Math.min(G.h * .4, 90); line(G, hx, hy, hx + Math.sin(m.in) * q * 1.6, hy + Math.cos(m.in) * q * 1.6, C.cut, 1.5, [5, 5]);
     if (m.ref !== m) trail(G, V, m.ref, 0, m.ref.F.length - 1, C.mute, { a: .55, dash: [2, 5] }); trail(G, V, m, 0, i, C.cue, { w: 2.5 }); ball(G, V, m.F[i][0], 0);
     arc(G, hx, hy, q * .7, Math.PI / 2, Math.PI / 2 + m.in, C.ivory); arc(G, hx, hy, q * .7, Math.PI / 2, Math.PI / 2 - m.out, C.obj);
-    text(G, 'vào ' + vn(m.in / DEG, 0) + '°', hx - 8, G.h - 14, { al: 'right', b: 1, z: 15 }); text(G, 'ra ' + vn(m.out / DEG, 0) + '°', hx + 8, G.h - 14, { b: 1, z: 15, c: '#f4cf74' }); text(G, 'vạch xanh: nếu là gương', G.w - 6, Math.max(17, ny * .62), { al: 'right', bg: C.edge, c: C.cut });
+    text(G, 'vào ' + vn(m.in / DEG, 0) + '°', hx - 8, G.h - 14, { al: 'right', b: 1, z: 15 }); m.out < -.5 * DEG ? text(G, `bật ngược ${vn(-m.out / DEG, 0)}°`, hx - 8, G.h - 36, { al: 'right', b: 1, z: 15, c: '#f4cf74' }) : text(G, 'ra ' + vn(m.out / DEG, 0) + '°', hx + 8, G.h - 14, { b: 1, z: 15, c: '#f4cf74' }); text(G, 'vạch xanh: nếu là gương', G.w - 6, Math.max(17, ny * .62), { al: 'right', bg: C.edge, c: C.cut });
   }
   function drawCurve(G, m, i) {
     felt(G); const g = G.g, x0 = 24, w = G.w - 44, mx = m.F.reduce((s, f) => Math.max(s, Math.abs(f[0].z)), .03), S = w / 1.45, k = clamp(Math.floor(Math.min(4, (G.h / 2 - 34) / (mx * S))), 1, 4), sk = Math.min(1, (G.h / 2 - 26) / (mx * S)), s = S * sk, cy = G.h / 2, V = { s, X: x => x0 + s * x, Y: z => cy + s * k * z };
@@ -333,7 +361,7 @@
   // ============================== trang ==============================
   T.setHost = f => { host = f; };
   T.valsOf = id => T.vals[id] || (T.vals[id] = T.defaults(T.get(id)));
-  T.listHtml = ball => `<p class="thlead">Mỗi bài là một hình chạy bằng chính vật lý của game. Kéo thanh trượt để đổi và xem ngay kết quả.</p><div class="thlist">${L.map((l, i) => `<button class="mi" data-act="lesson" data-arg="${l.id}">${ball(i + 1)}<span>${l.name}<small>${l.q}</small></span></button>`).join('')}</div>`;
+  T.listHtml = ball => `<p class="thlead">Mỗi bài là một hình chạy bằng chính vật lý của game. Kéo thanh trượt để đổi và xem ngay kết quả. Cột “Theo công thức” là kết quả của công thức đơn giản, bỏ qua băng và các ma sát phụ.</p><div class="thlist">${L.map((l, i) => `<button class="mi" data-act="lesson" data-arg="${l.id}">${ball(i + 1)}<span>${l.name}<small>${l.q}</small></span></button>`).join('')}</div>`;
   const symHtml = (s, e) => `<dl class="thsym">${s(e).map(x => `<dt><i>${x[0]}</i></dt><dd>${x[1]}.</dd>`).join('')}</dl>`;
   T.lessonHtml = function (id, H) {
     const l = T.get(id), v = T.valsOf(id), e = envOf(); e.pr = T.params(e);
@@ -345,7 +373,7 @@
   T.footHtml = id => { const i = L.findIndex(l => l.id === id), a = L[i - 1], b = L[i + 1]; return `<button class="btn pri" id="thtry" data-act="thTry">Thử trên bàn</button>${T.from ? '<button class="btn" id="thback" data-act="thBack">' + (T.from === 'free' ? 'Về bàn tự do' : T.from === 'drill' ? 'Về bài tập' : 'Về ván đang dở') + '</button>' : ''}<span class="thnav"><button class="btn sq" data-act="lesson" data-arg="${a ? a.id : ''}" id="thprev" aria-label="Bài trước${a ? ': ' + a.name : ''}" ${a ? '' : 'disabled'}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button class="btn sq" data-act="lesson" data-arg="${b ? b.id : ''}" id="thnext" aria-label="Bài sau${b ? ': ' + b.name : ''}" ${b ? '' : 'disabled'}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></span>`; };
   function numsHtml(N) {
     const ok = n => n.game != null, dif = n => ok(n) && n.ideal != null && vn(n.game, n.d) !== vn(n.ideal, n.d), why = [...new Set(N.filter(n => dif(n) && n.why).map(n => n.why))];
-    return `<table class="thn"><thead><tr><th></th><th>Trong game</th><th>Lý tưởng</th></tr></thead><tbody>${N.map(n => `<tr><th scope="row">${n.key ? `<i style="background:${EC[n.key]}"></i>` : ''}${n.label}</th><td>${ok(n) ? vn(n.game, n.d) + (n.unit === '°' || n.unit === '%' ? n.unit : ' ' + n.unit) : 'không tới'}</td><td>${n.ideal == null ? '' : vn(n.ideal, n.d) + (n.unit === '°' || n.unit === '%' ? n.unit : ' ' + n.unit) + (n.idl ? `<small>${n.idl}</small>` : '')}</td></tr>`).join('')}</tbody></table>${why.map(w => `<p class="thwhy">${w}</p>`).join('')}`.replace(/<thead>.*<\/thead>/, h => N.some(n => n.ideal != null) ? h : '');
+    return `<table class="thn"><thead><tr><th></th><th>Trong game</th><th>Theo công thức</th></tr></thead><tbody>${N.map(n => `<tr><th scope="row">${n.key ? `<i style="background:${EC[n.key]}"></i>` : ''}${n.label}</th><td>${ok(n) ? vn(n.game, n.d) + (n.unit === '°' || n.unit === '%' ? n.unit : ' ' + n.unit) + (n.gnote ? `<small>${n.gnote}</small>` : '') : 'không tới'}</td><td>${n.ideal == null ? '' : vn(n.ideal, n.d) + (n.unit === '°' || n.unit === '%' ? n.unit : ' ' + n.unit) + (n.idl ? `<small>${n.idl}</small>` : '')}</td></tr>`).join('')}</tbody></table>${why.map(w => `<p class="thwhy">${w}</p>`).join('')}`.replace(/<thead>.*<\/thead>/, h => N.some(n => n.ideal != null) ? h : '');
   }
 
   // Hình chỉ chạy khi trang đang mở và khung vẽ nằm trong tầm nhìn; giảm chuyển động thì đứng ở khung cuối, bấm nút mới chạy.

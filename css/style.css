@@ -235,6 +235,7 @@ button.li h3 { font-size: 21px; }
 #power .trk i { opacity: .75; position: absolute; inset: 0 0 auto 0; height: 0; background: var(--chalk); }
 #power.hot .trk i { background: var(--red); }
 #power .trk svg { position: absolute; left: 50%; top: 0; width: 16px; height: 100%; margin-left: -8px; }
+#pwH { position: absolute; right: calc(100% + 10px); bottom: 14px; width: 190px; padding: 9px 12px; border-radius: 8px; background: #08282af0; border: 2px solid var(--chalk); font-size: 14px; line-height: 1.4; font-weight: 500; pointer-events: none; z-index: 3; } #pwH[hidden] { display: none; }
 #power.dim { pointer-events: none; } #power.dim :is(.mid, #pwGo) { opacity: .4; } .rpw { display: none; } /* con số vẫn đọc rõ khi máy đánh hoặc xem lại */
 
 /* trên sân khấu */
@@ -330,6 +331,7 @@ button.li h3 { font-size: 21px; }
   .hasgrp .board { padding-bottom: 24px; } .hasgrp .pl .balls { position: absolute; bottom: 6px; left: 60px; min-height: 0; gap: 1px; } .hasgrp .pl.r .balls { left: auto; right: 8px; } .hasgrp .balls svg { width: 17px; height: 17px; }
   #power { top: auto; bottom: 10px; right: 8px; width: 104px; height: calc(var(--rail) - 22px); background: var(--felt-deep); border-radius: 12px; padding: 7px 0; gap: 5px; z-index: 2; }
   #rail { padding: 8px 120px 10px 10px; } .rpw { display: block; }
+  #pwH { right: 0; bottom: calc(100% + 14px); width: 220px; }
   #rail.alt-on { padding-right: 10px; } #rail.alt-on ~ #power, body.alt #power { display: none; }
   #rail .ctl { grid-template-columns: 100px 1fr; grid-template-rows: 1fr 1fr 52px; gap: 6px 8px; }
   #rail .spinbtn { grid-column: 1; grid-row: 1 / span 2; flex-direction: column; justify-content: center; gap: 6px; text-align: center; }
