@@ -91,7 +91,7 @@
   // ---------- menu ----------
   UI.menu = function (p, lv, cont, cur) {
     const items = [['quick', 1, 'Chơi nhanh', '8, 9, 10 bi với máy hoặc bạn bè'], ['tour', 2, 'Giải đấu', 'Thắng từng vòng, lĩnh tiền thưởng'], ['practice', 3, 'Luyện tập', 'Bài chấm sao và bàn tự do'],
-      ['shop', 4, 'Tủ cơ', 'Cơ, nỉ và gỗ'], ['profile', 5, 'Hồ sơ', 'Cấp, thống kê, thành tựu'], ['guide', 6, 'Hướng dẫn', 'Cule, trô, áp phê, massé, luật'], ['settings', 7, 'Cài đặt', 'Âm thanh, đồ hoạ, độ nhạy']];
+      ['shop', 4, 'Tủ cơ', 'Cơ, nỉ và gỗ'], ['profile', 5, 'Hồ sơ', 'Cấp, thống kê, thành tựu'], ['guide', 6, 'Hướng dẫn', 'Cule, trô, áp phê, massé, luật'], ['theory', 7, 'Vật lý', 'Tám bài có hình chạy thật'], ['settings', 8, 'Cài đặt', 'Âm thanh, đồ hoạ, độ nhạy']];
     $('menu').innerHTML = `<div class="in"><h1>Bida 3D</h1><p class="who"><b>${esc(p.name)}</b>, cấp ${lv.level}, <span class="purse">${coin}${nf(p.coins)}</span></p>${UI.noSave ? '<p class="nosave">Trình duyệt này không lưu được tiến trình: đóng trang là mất.</p>' : ''}<div class="list">` +
       (cont ? `<button class="mi wide" data-act="continue">${ball(0)}<span>Chơi tiếp<small>${esc(cont)}</small></span></button>` : '') +
       items.map(i => `<button class="mi" data-act="panel" data-arg="${i[0]}" ${cur === i[0] ? 'aria-current="true"' : ''}>${ball(i[1])}<span>${i[2]}<small>${i[3]}</small></span></button>`).join('') + '</div></div>';
@@ -191,11 +191,11 @@
     panel('Cài đặt', sl('volume', 'Âm lượng', s.volume, 0, 1, .05) +
       fld('Tiếng quán', seg('s.ambience', ONOFF, s.ambience), 'Tiếng nền rất nhỏ như đang ngồi trong quán bida.') +
       fld('Đồ hoạ', seg('s.quality', [['low', 'Nhẹ'], ['medium', 'Vừa'], ['high', 'Đẹp']], s.quality), 'Chọn Nhẹ nếu hình bị giật.') +
-      fld('Cách đánh', seg('s.stroke', [['set', 'Đặt lực rồi bấm Đánh'], ['pull', 'Kéo và thả']], s.stroke), 'Đặt lực: chạm thanh lực tới mức muốn, kéo để chỉnh tinh, rồi bấm nút Đánh. Kéo và thả: kéo cơ xuống, thả tay là đánh.') +
+      fld('Cách đánh', seg('s.stroke', [['set', 'Đặt lực rồi bấm Đánh'], ['pull', 'Kéo và thả']], s.stroke), 'Đặt lực: chạm thanh lực tới mức muốn, kéo để chỉnh tinh, rồi bấm nút Đánh. Kéo và thả: kéo ngón tay ra xa chỗ vừa chạm, xuống dưới hoặc chéo vào bàn, càng xa càng mạnh. Thả tay là đánh, kéo về chỗ cũ là thôi.') +
       sl('sens', 'Độ nhạy xoay cơ', s.sens, .3, 2.5, .1, 'Kéo ngang trên bàn để xoay cơ, kéo chậm thì xoay tinh hơn.') +
       sl('push', 'Độ nhạy đẩy cơ thật', s.push, .4, 2.5, .1, 'Dùng khi giữ phím cách hoặc chuột phải rồi đẩy chuột.') +
       fld('Rung khi chạm bi', seg('s.haptic', ONOFF, s.haptic), 'Chỉ có trên điện thoại hỗ trợ rung.') +
-      fld('Quay chậm bi quyết định', seg('s.slowmo', ONOFF, s.slowmo), 'Khi bi ăn ván sắp rơi vào lỗ.') +
+      fld('Quay chậm bi quyết định', seg('s.slowmo', ONOFF, s.slowmo), 'Chậm lại một nhịp khi bi ăn ván sắp rơi vào lỗ.') +
       fld('Góc nhìn mặc định', seg('s.view', VIEWS.map(v => [v[0], v[1]]), s.view)) +
       fld('Đường ngắm mặc định', seg('s.assist', ASSIST, s.assist), 'Đầy đủ: đường vẽ đã bù độ lệch do áp phê. Ngắn: chỉ vẽ theo hướng cơ, đánh áp phê phải tự bù, nên cơ ít lệch có lợi rõ.') +
       fld('Dữ liệu', '<button class="btn bad" data-act="resetProfile">Xoá hồ sơ và chơi lại từ đầu</button>', UI.noSave ? 'Trình duyệt này đang chặn bộ nhớ (thường do chế độ ẩn danh), nên xu, cấp, cơ và trận dở sẽ mất khi đóng trang.' : 'Tiến trình được lưu trong trình duyệt này.'));
@@ -209,9 +209,16 @@
     ['Massé', .4, .1, 'Nâng cán cơ cao (phím E, từ 45 độ) và đánh lệch bên. Bi cái đi cong vòng qua bi cản. Càng dựng cơ, đường cong càng gắt.'],
     ['Nhảy bi (jump)', 0, .05, 'Nâng cơ từ 40 đến 60 độ, đánh gần tâm, dứt khoát. Bi cái nảy khỏi mặt đá và bay qua bi cản. Cơ nhảy nhẹ và ngắn giúp dễ hơn.']];
   UI.keysHtml = () => `<dl class="keys"><dt>Kéo ngang</dt><dd>Xoay cơ. Giữ Shift để xoay rất tinh.</dd><dt>Kéo dọc, lăn chuột</dt><dd>Chỉnh tầm máy quay, phóng to thu nhỏ.</dd><dt>Bấm vào bi</dt><dd>Ngắm nhanh vào bi đó. Bấm lỗ để gọi lỗ.</dd><dt>Thanh lực</dt><dd>Chạm để đặt mức lực, kéo để chỉnh từng chút, bấm − hoặc + để đổi 1%, rồi bấm Đánh. Đường ngắm luôn vẽ theo mức lực này. Trong Cài đặt có thể đổi sang kiểu kéo xuống rồi thả.</dd><dt>Phím cách hoặc chuột phải</dt><dd>Giữ, kéo chuột lùi rồi đẩy tới. Đẩy càng nhanh cú càng mạnh.</dd><dt>← →</dt><dd>Xoay cơ 0,05 độ.</dd><dt>↓ ↑, Enter</dt><dd>Thêm lực, bớt lực, đánh. Giữ Shift và lăn chuột cũng chỉnh lực.</dd><dt>W A S D, X</dt><dd>Dời điểm chạm, về tâm bi.</dd><dt>Q, E</dt><dd>Hạ, nâng cán cơ.</dd><dt>Z</dt><dd>Trả hướng cơ về trước lần bấm ngắm nhanh.</dd><dt>C</dt><dd>Xoa lơ.</dd><dt>1 2 3 4, V</dt><dd>Góc nhìn thứ nhất, thứ ba, trên cao, tự do; chuyển vòng.</dd><dt>T, hoặc nút Toàn bàn</dt><dd>Giữ để nhìn cả bàn từ trên, thả ra về góc cũ. Hướng cơ không đổi.</dd><dt>H</dt><dd>Đổi mức đường ngắm.</dd><dt>F</dt><dd>Tua nhanh khi bi đang chạy.</dd><dt>R</dt><dd>Đánh lại (luyện tập).</dd><dt>Esc</dt><dd>Tạm dừng.</dd></dl>`;
+  // Bài vật lý giải thích từng kỹ thuật trong Hướng dẫn
+  const TLINK = ['goccat', 'cule', 'cule', 'bang', 'cong', null];
+  UI.theory = function () {
+    const T = B.Theory, l = T.get(T.cur), el = $('panel');
+    el.dataset.lesson = l ? l.id : ''; panel(l ? l.name : 'Vật lý', l ? T.lessonHtml(l.id, { seg }) : T.listHtml(ball), l ? T.footHtml(l.id) : '');
+    if (l) T.mount(l.id); else T.unmount();
+  };
   UI.guide = function () {
     const G = B.Rules.GAMES;
-    panel('Hướng dẫn', `<div class="li"><div><h3>Tập từng bước trên bàn</h3><p>Thẻ nhắc lần lượt chỉ cách ngắm, đặt lực, đánh và xoáy. Thẻ gọi lỗ hiện khi bạn vào ván phải gọi lỗ.</p></div><div class="act"><button class="btn pri" id="tutOn" data-act="tutOn">Bắt đầu tập</button></div></div><h3 class="grp">Điểm chạm trên bi cái</h3>` + TECH.map(t => `<div class="tech">${spinSvg(t[1], t[2])}<div><h3>${t[0]}</h3><p>${t[3]}</p></div></div>`).join('') +
+    panel('Hướng dẫn', `<div class="li"><div><h3>Tập từng bước trên bàn</h3><p>Thẻ nhắc lần lượt chỉ cách ngắm, đặt lực, đánh và xoáy. Thẻ gọi lỗ hiện khi bạn vào ván phải gọi lỗ.</p></div><div class="act"><button class="btn pri" id="tutOn" data-act="tutOn">Bắt đầu tập</button></div></div><h3 class="grp">Điểm chạm trên bi cái</h3>` + TECH.map((t, i) => `<div class="tech">${spinSvg(t[1], t[2])}<div><h3>${t[0]}</h3><p>${t[3]}</p>${TLINK[i] ? `<button class="lnk" data-act="lesson" data-arg="${TLINK[i]}" aria-label="Xem hình động: ${esc(B.Theory.get(TLINK[i]).name)}">Xem hình động</button>` : ''}</div></div>`).join('') +
       `<p style="padding:14px 0">Vòng đỏ nét đứt là giới hạn: chạm ngoài vòng, hoặc quên xoa lơ, đầu cơ sẽ trượt khỏi bi.</p><h3 class="grp">Điều khiển</h3>${UI.keysHtml()}<h3 class="grp">Luật tóm tắt</h3>` +
       ['8', '9', '10'].map(k => `<h3 style="font-size:22px;margin:12px 0 4px">${G[k].name}</h3><p>${esc(G[k].desc)}</p>`).join('') +
       `<h3 style="font-size:22px;margin:16px 0 6px">Luật chung</h3><ul class="law"><li>Cú phá phải làm rơi bi hoặc đẩy ít nhất 4 bi chạm băng.</li><li>Sau khi chạm bi mục tiêu, phải có bi rơi hoặc có bi chạm băng.</li><li>Bi cái rơi lỗ, văng khỏi bàn hoặc chạm sai bi là lỗi: đối thủ được đặt bi cái tự do.</li><li>9 và 10 bi: ngay sau cú phá được đẩy bi (push-out) tới chỗ bất kỳ, đối thủ chọn đánh hay trả lại.</li><li>9 và 10 bi: ba lỗi liên tiếp là thua ván.</li><li>8 bi: ăn bi 8 sai lỗ, quá sớm hoặc kèm lỗi là thua ván.</li></ul>`);
@@ -243,17 +250,22 @@
   function buildPower() {
     const el = $('power');
     el.innerHTML = `<div class="hd"><span class="v" id="pwV">0%</span><span id="pwN"></span></div><small id="pwS"></small><div class="mid"><div class="zn" aria-hidden="true">${ZONES.map(z => `<span style="top:${z[1]}%">${z[2]}</span>`).join('')}</div><div class="pm"><button type="button" id="pwDn" tabindex="-1" aria-label="Bớt 1% lực">−<i>nhẹ</i></button><button type="button" id="pwUp" tabindex="-1" aria-label="Thêm 1% lực">+<i>mạnh</i></button></div><div class="trk" id="pwT" role="slider" tabindex="0" aria-label="Lực đánh" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="pwI"></i><svg viewBox="0 0 16 300" preserveAspectRatio="none" aria-hidden="true"><g id="pwC"><path d="M5.500 6h5v5h-5z" fill="#7cc0e6"/><path d="M5.500 11h5v7h-5z" fill="#f3ead6"/><path d="M5.500 18h5L12 300H4z" fill="#c99f63"/></g></svg><u></u><b id="pwM"></b></div></div><button class="btn pri" id="pwGo" data-act="shoot">Đánh</button>`;
-    const T = $('pwT'); let id = null, y0 = 0, mv = false, near = false, val0 = 0, now = 0, span = 1;
-    // Kéo và thả: quãng kéo hết sức co lại theo chỗ còn trống tới mép dưới màn hình, nên đặt tay ở đâu cũng tới được 100%. Không ngắn hơn 60 px kẻo quá nhạy.
-    const val = e => clamp((e.clientY - y0) / span, 0, 1), abs = e => { const r = T.getBoundingClientRect(); return clamp((e.clientY - r.top) / r.height, 0.02, 1); };
+    const T = $('pwT'); let id = null, x0 = 0, y0 = 0, mv = false, near = false, val0 = 0, now = 0, span = 1;
+    // Kéo và thả: tính theo quãng ngón tay rời khỏi chỗ đặt, hướng nào cũng được, 280 px là hết sức (rãnh dài thì hơn).
+    // Hướng đang kéo mà gần mép màn hình thì phần cuối dốc dần lên để tới mép vẫn được 100%; phần nhẹ và vừa vẫn mịn.
+    const val = e => {
+      const dx = e.clientX - x0, dy = e.clientY - y0, d = Math.hypot(dx, dy); if (d < 1) return 0;
+      const rx = dx > 0 ? (innerWidth - x0) / dx : dx < 0 ? x0 / -dx : Infinity, ry = dy > 0 ? (innerHeight - y0) / dy : dy < 0 ? y0 / -dy : Infinity, r = clamp(Math.min(rx, ry) * d - 8, 60, span);
+      return clamp(d / span + (1 - r / span) * (d / r) ** 4, 0, 1);
+    }, abs = e => { const r = T.getBoundingClientRect(); return clamp((e.clientY - r.top) / r.height, 0.02, 1); };
     // Kiểu 'set': chạm thì vạch nhảy tới đó, kéo thì chỉnh tương đối, tối đa 0,35% mỗi px nên rãnh ngắn vẫn đặt được từng phần trăm.
     // Chạm ngay chỗ vạch đang đứng (hoặc chạm vào con số) thì chỉ nắm lấy vạch, không làm nó nhảy.
     const plan = v => { now = clamp(v, 0.02, 1); H.power('plan', now); }, cur = () => H.spinNow().power;
     el.addEventListener('pointerdown', e => {
-      if (id != null || e.target.closest('button') || !H.power('start', 0)) return; id = e.pointerId; y0 = e.clientY; mv = false; span = Math.max(60, Math.min(T.clientHeight * .86, innerHeight - y0 - 8)); try { el.setPointerCapture(id); } catch (x) { /* */ } e.preventDefault();
+      if (id != null || e.target.closest('button') || !H.power('start', 0)) return; id = e.pointerId; x0 = e.clientX; y0 = e.clientY; mv = false; span = Math.max(280, T.clientHeight * .86); try { el.setPointerCapture(id); } catch (x) { /* */ } e.preventDefault();
       if (stroke !== 'set') return; const r = T.getBoundingClientRect(), on = e.clientY > r.top - 8 && e.clientY < r.bottom + 8; now = cur(); near = on && Math.abs(e.clientY - r.top - now * r.height) < 9; if (on && !near) plan(abs(e)); val0 = now;
     });
-    el.addEventListener('pointermove', e => { if (e.pointerId !== id) return; if (Math.abs(e.clientY - y0) > (stroke === 'set' ? 2 : 5)) mv = true; if (!mv) return; if (stroke === 'set') return plan(val0 + (e.clientY - y0) * Math.min(.0035, 1 / T.clientHeight)); H.power('move', val(e)); });
+    el.addEventListener('pointermove', e => { if (e.pointerId !== id) return; if (stroke === 'set' ? Math.abs(e.clientY - y0) > 2 : Math.hypot(e.clientX - x0, e.clientY - y0) > 5) mv = true; if (!mv) return; if (stroke === 'set') return plan(val0 + (e.clientY - y0) * Math.min(.0035, 1 / T.clientHeight)); H.power('move', val(e)); });
     el.addEventListener('pointerup', e => { if (e.pointerId !== id) return; id = null; if (stroke === 'set') { if (near && !mv) plan(abs(e)); return; } if (!mv) H.power('plan', abs(e)); else H.power('end', val(e)); });
     el.addEventListener('pointercancel', e => { if (e.pointerId === id) { id = null; H.power('cancel', 0); } });
     // −1, +1: giữ thì lặp
@@ -316,7 +328,7 @@
   UI.tip = t => { document.body.dataset.tut = t ? t.k : ''; keep('tip', t ? `<b>${t.title}</b><p class="full">${t.text}</p><p class="mini">${t.mini}</p>${t.key ? `<div class="lg">${LEG}</div>` : ''}<div class="row"><span class="mute">${t.n}</span><button class="btn" data-act="tutOff" aria-label="Bỏ hướng dẫn">Bỏ<span>&nbsp;hướng dẫn</span></button><button class="btn pri" data-act="tutNext">${t.key || t.k === 'call' ? 'Đã hiểu' : 'Tiếp'}</button></div>` : ''); };
   const ln = (c, d, w) => `<svg viewBox="0 0 34 12" aria-hidden="true"><path d="M1 6h32" stroke="${c}" stroke-width="${w || 3}" ${d ? 'stroke-dasharray="6 4"' : ''}/></svg>`;
   const LEG = `<span>${ln('#fff')}bi cái</span><span>${ln('#ffc64a', 0, 4)}bi bị đánh</span><span>${ln('#bfe6ff', 1)}bi cái sau khi chạm</span><span><svg viewBox="0 0 34 12" aria-hidden="true"><ellipse cx="17" cy="6" rx="14" ry="5" fill="#bfe6ff44" stroke="#bfe6ff" stroke-width="1.500"/></svg>chỗ bi cái dừng</span>`;
-  UI.coach = a => { if (a) UI.note(''); keep('coach', a ? `<div><b>${esc(a.what)}</b><p>${esc(a.tip)}</p></div><button class="btn sq" data-act="coachOff" aria-label="Đóng phân tích">${I.close}</button>` : ''); };
+  UI.coach = a => { if (a) UI.note(''); keep('coach', a ? `<div><b>${esc(a.what)}</b><p>${esc(a.tip)}</p></div>${a.ly ? `<button class="btn sq" data-act="coachWhy" data-arg="${a.ly}" aria-label="Vì sao? Xem bài vật lý ${esc(B.Theory.get(a.ly).name)}" title="Vì sao? Xem bài vật lý">${I.help}</button>` : ''}<button class="btn sq" data-act="coachOff" aria-label="Đóng phân tích">${I.close}</button>` : ''); };
   UI.tablesHtml = (T, code, f, msg) => `${fld('Tốc độ nỉ', seg('f.cloth', CLOTH, f.cloth))}${fld('Băng', seg('f.rail', RAILS, f.rail))}
     ${fld('Lưu thế này', '<div class="two"><input type="text" id="tbName" maxlength="28" placeholder="Tên thế bi"><button class="btn pri" data-act="tbSave">Lưu</button></div>', '', 'tbName')}
     ${T.length ? `<div class="tb">${T.map((t, i) => `<div><span>${esc(t.name)}</span><button class="btn" data-act="tbOpen" data-arg="${i}">Mở</button><button class="btn" data-act="tbShare" data-arg="${i}">Lấy mã</button><button class="btn sq" data-act="tbDel" data-arg="${i}" aria-label="Xoá ${esc(t.name)}">${I.close}</button></div>`).join('')}</div>` : '<p class="mute" style="padding:10px 0">Chưa lưu thế nào.</p>'}

@@ -5,32 +5,32 @@
 
   // ---- Cơ ----
   // mass: khối lượng cơ (kg). Nặng: bi đi mạnh hơn ở cùng tốc độ tay nhưng vung chậm hơn (maxSpeed thấp).
-  // squirt: góc (độ) bi cái lệch khỏi hướng cơ khi đánh áp phê 0.5R; cơ thường 2–2.5, cơ carbon dưới 1.
+  // squirt: góc (độ) bi cái lệch khỏi hướng cơ khi đánh áp phê 0.5R; cơ thường khoảng 2,5, cơ ít lệch khoảng 1,8 (thấp nhất từng đo 0,5–1).
   // tipFriction: độ bám đầu cơ (ma sát đầu cơ–bi), cao thì đánh xoáy xa tâm ít trượt cơ.
   // eff: hiệu suất truyền lực của đầu cơ (hệ số nảy đầu cơ–bi), đầu cứng cao hơn đầu mềm.
   // maxSpeed: tốc độ đầu cơ lớn nhất (m/s). Đổi ra bi cái: cơ thường 9–10,5 m/s, cơ phá 12–13 m/s (28 mph, cỡ cú phá mạnh nhất ngoài đời).
   // chalkUse: tốc độ mòn lơ so với cơ chuẩn (nhân vào lượng lơ mất sau mỗi cú).
   const look = (shaft, forearm, wrap, butt, ring, tip) => ({ shaft, forearm, wrap, butt, ring, tip });
   const CUES = [
-    { id: 'quan', name: 'Cơ quán', price: 0, level: 1, kind: 'play', mass: 0.540, squirt: 2.8, tipFriction: 0.52, eff: 0.72, maxSpeed: 6.8, chalkUse: 1.5,
+    { id: 'quan', name: 'Cơ quán', price: 0, level: 1, kind: 'play', mass: 0.540, squirt: 2.9, tipFriction: 0.52, eff: 0.72, maxSpeed: 6.8, chalkUse: 1.5,
       desc: 'Cơ treo giá ở quán, đầu cơ chai, mau mất lơ. Đánh giữa bi thì ổn, đánh áp phê là bi lệch thấy rõ.', look: look('#e3c48e', '#7a4a24', '#2b2b2b', '#5b3216', '#d8d2c0', '#5d86b0') },
-    { id: 'phong', name: 'Phong Lan Trắng', price: 450, level: 1, kind: 'play', mass: 0.535, squirt: 2.3, tipFriction: 0.60, eff: 0.76, maxSpeed: 7.0, chalkUse: 1.0,
+    { id: 'phong', name: 'Phong Lan Trắng', price: 450, level: 1, kind: 'play', mass: 0.535, squirt: 2.5, tipFriction: 0.60, eff: 0.76, maxSpeed: 7.0, chalkUse: 1.0,
       desc: 'Ngọn gỗ phong thẳng, đầu da mới bám lơ tốt. Bước nâng cấp đầu tiên đáng tiền.', look: look('#f0dcae', '#a8713c', '#3a2b22', '#8a5528', '#e8e4d8', '#3f6d9c') },
-    { id: 'mem', name: 'Mộc Miên Đầu Mềm', price: 1200, level: 3, kind: 'play', mass: 0.525, squirt: 2.2, tipFriction: 0.80, eff: 0.70, maxSpeed: 7.0, chalkUse: 0.6,
+    { id: 'mem', name: 'Mộc Miên Đầu Mềm', price: 1200, level: 3, kind: 'play', mass: 0.525, squirt: 2.4, tipFriction: 0.80, eff: 0.70, maxSpeed: 7.0, chalkUse: 0.6,
       desc: 'Đầu da mềm bám và giữ lơ rất lâu: trô, cule sát mép ít trượt cơ. Đổi lại lực đi yếu hơn.', look: look('#ecd7a8', '#7d2e2e', '#e6e0d2', '#4f1b1b', '#d9b45a', '#7a4d9c') },
-    { id: 'nang', name: 'Lim Già 21', price: 1600, level: 4, kind: 'play', mass: 0.595, squirt: 2.2, tipFriction: 0.62, eff: 0.77, maxSpeed: 7.0, chalkUse: 1.0,
+    { id: 'nang', name: 'Lim Già 21', price: 1600, level: 4, kind: 'play', mass: 0.595, squirt: 2.6, tipFriction: 0.62, eff: 0.77, maxSpeed: 7.0, chalkUse: 1.0,
       desc: 'Cơ nặng, cùng một nhịp tay bi đi mạnh hơn, hợp người đánh êm. Vẫn lệch áp phê như cơ gỗ thường.', look: look('#e6cf9c', '#3b2417', '#1c1c1c', '#24140c', '#c9c1ad', '#37618f') },
-    { id: 'ghep', name: 'Sáu Mảnh Tây Sơn', price: 3200, level: 6, kind: 'play', mass: 0.540, squirt: 1.4, tipFriction: 0.68, eff: 0.78, maxSpeed: 7.3, chalkUse: 0.8,
-      desc: 'Ngọn ghép sáu mảnh rỗng đầu, bi cái ít lệch khi đánh áp phê. Cân bằng mọi mặt.', look: look('#f2e2ba', '#1f3a5f', '#d8d3c6', '#152741', '#cfd6dc', '#2f7f77') },
-    { id: 'carbon', name: 'Hắc Long Carbon', price: 7500, level: 9, kind: 'play', mass: 0.530, squirt: 0.8, tipFriction: 0.70, eff: 0.80, maxSpeed: 7.6, chalkUse: 0.8,
-      desc: 'Ngọn sợi carbon cực nhẹ đầu, gần như không lệch. Ngắm áp phê như ngắm thẳng.', look: look('#1d1f22', '#2a2d31', '#111214', '#15171a', '#b5232b', '#2b6fb0') },
-    { id: 'rong', name: 'Thanh Long Thượng Hạng', price: 16000, level: 13, kind: 'play', mass: 0.545, squirt: 0.6, tipFriction: 0.78, eff: 0.81, maxSpeed: 7.6, chalkUse: 0.5,
-      desc: 'Ngọn carbon, đầu da ghép lớp chọn tay, cán khảm. Cây cơ của nhà vô địch.', look: look('#202428', '#0f4c46', '#e9e2cf', '#0a332f', '#d8b04a', '#2b6fb0') },
-    { id: 'phacung', name: 'Búa Tạ (cơ phá)', price: 900, level: 2, kind: 'break', mass: 0.565, squirt: 2.6, tipFriction: 0.46, eff: 0.86, maxSpeed: 8.4, chalkUse: 1.3,
+    { id: 'ghep', name: 'Sáu Mảnh Tây Sơn', price: 3200, level: 6, kind: 'play', mass: 0.540, squirt: 2.0, tipFriction: 0.69, eff: 0.78, maxSpeed: 7.3, chalkUse: 0.8,
+      desc: 'Ngọn ghép sáu mảnh rỗng đầu, đánh áp phê bi cái lệch ít hơn cơ gỗ. Cân bằng mọi mặt.', look: look('#f2e2ba', '#1f3a5f', '#d8d3c6', '#152741', '#cfd6dc', '#2f7f77') },
+    { id: 'carbon', name: 'Hắc Long Carbon', price: 7500, level: 9, kind: 'play', mass: 0.530, squirt: 1.8, tipFriction: 0.74, eff: 0.80, maxSpeed: 7.6, chalkUse: 0.8,
+      desc: 'Ngọn sợi carbon nhẹ đầu: áp phê vẫn phải bù, nhưng ít hơn cơ quán hơn một phần ba. Lực tối đa cao, đầu cơ bám.', look: look('#1d1f22', '#2a2d31', '#111214', '#15171a', '#b5232b', '#2b6fb0') },
+    { id: 'rong', name: 'Thanh Long Thượng Hạng', price: 16000, level: 13, kind: 'play', mass: 0.545, squirt: 1.6, tipFriction: 0.80, eff: 0.81, maxSpeed: 7.6, chalkUse: 0.5,
+      desc: 'Ngọn carbon ít lệch nhất cửa hàng, đầu da ghép lớp chọn tay bám và giữ lơ lâu nhất, lực vẫn mạnh. Cây cơ của nhà vô địch.', look: look('#202428', '#0f4c46', '#e9e2cf', '#0a332f', '#d8b04a', '#2b6fb0') },
+    { id: 'phacung', name: 'Búa Tạ (cơ phá)', price: 900, level: 2, kind: 'break', mass: 0.565, squirt: 2.7, tipFriction: 0.46, eff: 0.86, maxSpeed: 8.4, chalkUse: 1.3,
       desc: 'Đầu phenolic cứng, truyền lực rất tốt để phá bi. Trơn, đừng dùng để đánh xoáy.', look: look('#dcc089', '#2d2d2d', '#8c1f1f', '#1a1a1a', '#c0c0c0', '#d9cfb4') },
-    { id: 'phacarbon', name: 'Sấm Đêm Carbon (cơ phá)', price: 6000, level: 8, kind: 'break', mass: 0.530, squirt: 1.1, tipFriction: 0.50, eff: 0.88, maxSpeed: 9.1, chalkUse: 1.2,
-      desc: 'Nhẹ và cứng, vung nhanh nhất cửa hàng. Phá tung bàn, lỡ lệch tâm cũng ít chệch hướng.', look: look('#17191c', '#3d1f66', '#121212', '#241040', '#a9b4c4', '#e8dfc8') },
-    { id: 'nhay', name: 'Châu Chấu (cơ nhảy)', price: 700, level: 3, kind: 'jump', mass: 0.250, squirt: 1.6, tipFriction: 0.50, eff: 0.87, maxSpeed: 9.0, chalkUse: 1.2,
+    { id: 'phacarbon', name: 'Sấm Đêm Carbon (cơ phá)', price: 6000, level: 8, kind: 'break', mass: 0.530, squirt: 1.8, tipFriction: 0.50, eff: 0.88, maxSpeed: 9.1, chalkUse: 1.2,
+      desc: 'Nhẹ và cứng, vung nhanh nhất cửa hàng. Phá tung bàn, lỡ lệch tâm thì chệch hướng ít hơn đầu gỗ.', look: look('#17191c', '#3d1f66', '#121212', '#241040', '#a9b4c4', '#e8dfc8') },
+    { id: 'nhay', name: 'Châu Chấu (cơ nhảy)', price: 700, level: 3, kind: 'jump', mass: 0.250, squirt: 2.2, tipFriction: 0.50, eff: 0.87, maxSpeed: 9.0, chalkUse: 1.2,
       desc: 'Cơ ngắn, rất nhẹ, đầu cứng: bật lên kịp trước khi bi nảy nên nhảy dễ. Đánh thường thì yếu. Nên nâng cơ từ 40 độ.', look: look('#e8d3a0', '#2f6b33', '#2f6b33', '#1f4722', '#d6d6d6', '#d9cfb4') }
   ];
 

@@ -41,11 +41,11 @@
     try {
       if (ctx) { if (ctx.state === 'suspended') { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } return true; }
       if (!AC) return false; ctx = new AC({ latencyHint: 'interactive' });
-      // bus -> nén nhẹ -> chặn đỉnh -> âm lượng. WaveShaper thẳng tới 0,6 rồi cong dần, tuyệt đối không vượt 0,95 nên không bao giờ vỡ tiếng;
+      // bus -> nén nhẹ -> chặn đỉnh -> âm lượng. WaveShaper thẳng tới 0,72 rồi cong dần, tuyệt đối không vượt 0,95 nên không bao giờ vỡ tiếng;
       // âm lượng đặt SAU bộ chặn để màu tiếng giống nhau ở mọi mức.
       bus = ctx.createGain(); bus.gain.value = 1; const cmp = ctx.createDynamicsCompressor(); cmp.threshold.value = -10; cmp.knee.value = 8; cmp.ratio.value = 4; cmp.attack.value = 0.001; cmp.release.value = 0.09;
       const PRE = 6, pre = ctx.createGain(), lim = ctx.createWaveShaper(), cv0 = new Float32Array(8193); pre.gain.value = 1.12 / PRE; // bù gain để tiếng lẻ đủ to
-      for (let i = 0; i < 8193; i++) { const x = (i / 4096 - 1) * PRE, m = Math.abs(x); cv0[i] = Math.sign(x) * (m < 0.6 ? m : 0.6 + 0.35 * Math.tanh((m - 0.6) / 0.35)); } lim.curve = cv0; lim.oversample = 'none';
+      for (let i = 0; i < 8193; i++) { const x = (i / 4096 - 1) * PRE, m = Math.abs(x); cv0[i] = Math.sign(x) * (m < 0.72 ? m : 0.72 + 0.23 * Math.tanh((m - 0.72) / 0.23)); } lim.curve = cv0; lim.oversample = 'none';
       master = ctx.createGain(); master.gain.value = curve(vol); bus.connect(cmp); cmp.connect(pre); pre.connect(lim); lim.connect(master); master.connect(ctx.destination);
       // vang phòng ngắn, ấm
       const n = ctx.sampleRate * 0.7 | 0, ir = ctx.createBuffer(2, n, ctx.sampleRate); for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let y = 0; for (let i = 0; i < n; i++) { const t = i / n; y += (0.45 - 0.35 * t) * (Math.random() * 2 - 1 - y); d[i] = i < 300 ? 0 : y * Math.pow(1 - t, 3.2) * 0.35; } }
@@ -65,15 +65,17 @@
   }
   // event cùng khung hình được rải lại đúng khoảng cách thời gian vật lý
   function when(e) { const c = performance.now(); if (baseT == null || c - baseClock > 10 || e.t < baseT) { baseT = e.t || 0; baseClock = c; baseAt = ctx.currentTime; } return baseAt + clamp((e.t || 0) - baseT, 0, 0.05); }
+  // Âm lượng theo tốc độ: luỹ thừa, mốc đặt ở tốc độ lớn nhất thật sự gặp (bi, băng 12 m/s; đầu cơ 13 m/s) nên cú mạnh không chạm trần
+  const loud = (v, top, p) => Math.pow(Math.min(v / top, 1.15), p);
   function play(e) {
     if (!ctx || !e || ctx.state !== 'running') return; const at = when(e), v = Math.abs(e.v != null ? e.v : e.speed || 0), x = e.x;
     switch (e.type) {
-      case 'ball': { if (v < 0.012) return; const f = clamp(v / 5, 0, 1), g = clamp(Math.pow(v / 6, 0.62), 0, 1) * 1.15; recent = recent.filter(r => Math.abs(at - r.at) < 0.025); if (recent.length >= MAX_BURST || (recent.length > 2 && g < recent[0].g * 0.35)) return; recent.push({ at, g }); recent.sort((a, b) => b.g - a.g); const k = g / Math.sqrt(1 + (recent.length - 1) * 0.45), h = Math.pow(f, 0.45), o = { at, x, wet: 0.45 }; if (h > 0.25) voice(S.hard, k * h, Object.assign({ lp: 3500 + 14000 * f, rate: 0.97 + 0.06 * f }, o)); if (h < 0.9) voice(S.soft, k * (1 - 0.75 * h), Object.assign({ lp: 2200 + 6000 * f }, o)); break; }
-      case 'cushion': if (v < 0.03) return; voice(S.rail, clamp(Math.pow(v / 5, 0.7), 0, 1) * (e.kind === 'jaw' ? 0.8 : 0.9), { at, x, lp: 900 + 2200 * clamp(v / 5, 0, 1), rate: e.kind === 'jaw' ? 1.18 : 1 }); break;
-      case 'cue': if (e.miscue) voice(S.miscue, clamp(0.25 + v / 8, 0, 0.9), { at, x }); else voice(S.cue, clamp(Math.pow(v / 9, 0.75), 0.03, 1) * 0.9, { at, x, lp: 1100 + 8000 * clamp(v / 8, 0, 1) }); break;
-      case 'pocket': { const p = e.x == null && e.pocket != null ? [-1, -1, 1, 1, 0, 0][e.pocket] : x; voice(S.drop, clamp(0.38 + v * 0.14, 0, 0.95), { at, x: p, lp: 1800 + 1800 * v }); break; }
-      case 'rim': voice(S.rim, clamp(v / 3, 0.02, 0.7), { at, x, lp: 900 + 1400 * v }); break;
-      case 'bounce': voice(S.slate, clamp(v / 2.2, 0, 0.85), { at, x, lp: 800 + 2500 * v }); break;
+      case 'ball': { if (v < 0.012) return; const f = 1 - Math.exp(-v / 3.5), g = loud(v, 12, 0.6) * 1.35; recent = recent.filter(r => Math.abs(at - r.at) < 0.025); if (recent.length >= MAX_BURST || (recent.length > 2 && g < recent[0].g * 0.35)) return; recent.push({ at, g }); recent.sort((a, b) => b.g - a.g); const k = g / Math.sqrt(1 + (recent.length - 1) * 0.7), h = Math.pow(f, 0.45), o = { at, x, wet: 0.45 }; if (h > 0.25) voice(S.hard, k * h, Object.assign({ lp: 3500 + 14000 * f, rate: 0.97 + 0.06 * f }, o)); voice(S.soft, k * (1 - 0.75 * h), Object.assign({ lp: 2200 + 6000 * f }, o)); break; }
+      case 'cushion': if (v < 0.03) return; voice(S.rail, loud(v, 12, 0.66) * (e.kind === 'jaw' ? 1.05 : 1.2), { at, x, lp: 900 + 2600 * (1 - Math.exp(-v / 4)), rate: e.kind === 'jaw' ? 1.18 : 1 }); break;
+      case 'cue': if (e.miscue) voice(S.miscue, 0.2 + 0.8 * loud(v, 13, 0.7), { at, x }); else voice(S.cue, Math.max(0.03, loud(v, 13, 0.72) * 1.15), { at, x, lp: 1100 + 9000 * (1 - Math.exp(-v / 5)) }); break;
+      case 'pocket': { const p = e.x == null && e.pocket != null ? [-1, -1, 1, 1, 0, 0][e.pocket] : x; voice(S.drop, 0.34 + 0.8 * loud(v, 12, 0.7), { at, x: p, lp: 1800 + 1800 * v }); break; }
+      case 'rim': voice(S.rim, Math.max(0.02, loud(v, 10, 0.75) * 1.1), { at, x, lp: 900 + 1400 * v }); break;
+      case 'bounce': voice(S.slate, loud(v, 5, 0.8) * 1.05, { at, x, lp: 800 + 2500 * v }); break;
       case 'off': voice(S.floor, 0.75, { at: at + 0.25, x }); break;
     }
   }

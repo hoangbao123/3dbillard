@@ -49,7 +49,7 @@ rồi vào http://localhost:8000. Thư viện three.js đã nằm sẵn trong `v
 ## Kiểm thử
 
 ```bash
-for t in physics rules career drills ai; do node test/$t.test.js || break; done
+for t in physics rules career drills ai theory; do node test/$t.test.js || break; done
 ```
 
 `node test/e2e.js` chơi thử trên Chromium, cần Playwright.

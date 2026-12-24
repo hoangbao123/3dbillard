@@ -5,7 +5,7 @@ for (const f of ['table', 'physics', 'rules', 'career', 'ai', 'drills']) require
 const assert = require('assert'), fs = require('fs'), path = require('path'), B = globalThis.Bida, D = B.Drills;
 let sd = 12345; const rnd = () => { sd = (sd * 48271) % 2147483647; return sd / 2147483647; }, g = () => Math.sqrt(-2 * Math.log(rnd() + 1e-12)) * Math.cos(6.2832 * rnd());
 const spec = id => { const c = B.Career.cueOf(id); return { mass: c.mass, squirt: c.squirt, tipFriction: c.tipFriction, eff: c.eff }; };
-const cuesFor = d => d.cue ? [D.CUE[d.cue]] : [undefined, spec('quan'), spec('ghep')];
+const cuesFor = d => d.cue ? [D.CUE[d.cue]] : [undefined, spec('quan'), spec('ghep'), spec('rong')];
 // Nâng cán tới mức không cắt thành bàn (cùng công thức với scene.clearElev), như khi người chơi tự kéo lực
 const lift = (w0, s) => { s.elev = Math.max(s.elev, Math.ceil(B.AI.minElev(w0, s.dir, s.b, s.a) * 1000) / 1000); return s; };
 const worldOf = d => { const w = B.Physics.createWorld({ table: B.Table.make(d.table), cloth: d.table.cloth }); w.setBalls(d.balls); return w; };
@@ -35,7 +35,7 @@ function tune(d) {
   if (!k) { span.lo[2] = d.aSign > 0 ? 0.3 : d.aSign < 0 ? -0.45 : d.group === 'Đi vị trí' ? -0.35 : 0; span.hi[2] = d.aSign > 0 ? 0.45 : d.aSign < 0 ? -0.3 : d.group === 'Đi vị trí' ? 0.35 : 0; }
   if (d.group === 'Cule') span.lo[3] = 0.2; if (d.group === 'Trô') span.hi[3] = -0.2; if (d.id === 'lay-de') { span.lo[2] = span.hi[2] = 0; span.lo[3] = -0.05; span.hi[3] = 0.1; }
   if (k === 'jump') { span.lo[2] = span.hi[2] = 0; span.lo[3] = -0.05; span.hi[3] = 0.2; } if (k === 'break') { span.lo[2] = span.hi[2] = 0; span.lo[3] = -0.2; span.hi[3] = 0.2; }
-  if (k === 'combo' || k === 'bank' || d.id === 'kick-1') { span.lo[2] = span.hi[2] = 0; } if (k === 'kick') { span.lo[3] = 0; span.hi[3] = 0.25; }
+  if (k === 'combo' || k === 'bank' || d.id === 'kick-1') { span.lo[2] = span.hi[2] = 0; } if (k === 'kick') { span.lo[3] = 0; span.hi[3] = 0.25; } if (d.id === 'kick-3') { span.lo[2] = -0.2; span.hi[2] = 0.2; span.lo[3] = 0.12; } if (d.id === 'cat-mong') span.hi[1] = 2.1; if (d.id === 'vitri-2') span.hi[1] = 2.8; // lời dặn: lực vừa phải, chạy băng tự nhiên
   const X = { 'stun-goc': [3, -0.45, -0.1], 'cule-dai': [3, 0.38, 0.48], 'tro-ngan': [3, -0.45, -0.3], 'tro-dai': [3, -0.47, -0.4], luon: [0, 0.3, 0.6], masse: [0, 1.0, 1.25], 'nhay-gan': [0, 0.70, 0.95], 'nhay-xa': [0, 0.70, 0.90], combo: [3, -0.12, 0.12], 'vitri-2': [2, 0.15, 0.4], 'pha-9': [1, 6, 8.3], 'pha-8': [1, 6, 8.3] }[d.id];
   if (X) { span.lo[X[0]] = X[1]; span.hi[X[0]] = X[2]; } // giữ cú mẫu đúng với lời dặn của bài
   const lim = s => { const h = Math.hypot(s.a, s.b); if (h > 0.48) { s.a *= 0.48 / h; s.b *= 0.48 / h; } return s; };
@@ -55,14 +55,12 @@ function tune(d) {
 
 const arg = process.argv.indexOf('--tune');
 if (arg > 0) {
-  const only = process.argv.slice(arg + 1), out = {};
-  for (const d of D.LIST) {
-    if (!only.length || only.includes(d.id)) out[d.id] = tune(d);
-    else if (d.suggest) out[d.id] = [d.suggest.dir, d.suggest.elev, d.suggest.speed, d.suggest.a, d.suggest.b];
-    if (out[d.id]) { const v = out[d.id], s = { dir: v[0], elev: v[1], speed: v[2], a: v[3], b: v[4] }, w = worldOf(d); console.log(d.id, JSON.stringify(v), cuesFor(d).map(c => run(d, w, s, c).stars).join('')); }
+  const only = process.argv.slice(arg + 1), file = path.join(__dirname, '../js/drills.js');
+  for (const d of D.LIST) if (!only.length || only.includes(d.id)) {
+    const v = tune(d), s = { dir: v[0], elev: v[1], speed: v[2], a: v[3], b: v[4] }, w = worldOf(d); console.log(d.id, JSON.stringify(v), cuesFor(d).map(c => run(d, w, s, c).stars).join(''));
+    // chỉ thay đúng dòng của bài này trên bản mới nhất của file, nên dò song song nhiều bài được
+    const src = fs.readFileSync(file, 'utf8'), out = src.replace(new RegExp("(    '" + d.id + "': )\\[[^\\]]*\\]"), (m, k) => k + '[' + v.join(', ') + ']'); assert(src.includes("'" + d.id + "': ["), 'chưa có dòng cú mẫu cho ' + d.id); fs.writeFileSync(file, out);
   }
-  const file = path.join(__dirname, '../js/drills.js'), src = fs.readFileSync(file, 'utf8');
-  fs.writeFileSync(file, src.replace(/\/\*TUNE\*\/[\s\S]*?\/\*END\*\//, () => '/*TUNE*/\n' + Object.keys(out).map(id => "    '" + id + "': [" + out[id].join(', ') + ']').join(',\n') + '\n  /*END*/'));
   return;
 }
 

@@ -98,6 +98,22 @@ head('5. Băng');
   near('cơ 6 m/s: số lượt dọc bàn', lap(6), 3.8, 5.5); near('cơ 2 m/s', lap(2), 1.8, 3);
 }
 
+head('5b. Mốc so với bàn thật (nguồn là ƯỚC LƯỢNG: tốc độ/lượt theo Jewett, tỉ số quãng theo Alciatore; không phải số đo chính xác)');
+{
+  const L1 = 2 * (T.a - R); // một lượt: tâm bi đi từ băng này tới băng kia
+  const roll = (v, cloth) => { const w = mk([{ id: 0, x: -1.2, z: .3 }], { cloth }), b = w.getBall(0); b.vel.x = v; b.w.z = -v / R; w.isMoving(); return w; };
+  const dist = w => { let L = 0, p = w.S[0]; w.simulate(60, { until: q => { L += Math.abs(q.S[0] - p); p = q.S[0]; } }); return L / L1; };
+  const need = (n, cloth) => { let lo = .1, hi = 14; for (let i = 0; i < 13; i++) { const v = (lo + hi) / 2; if (dist(roll(v, cloth)) < n) lo = v; else hi = v; } return lo / .44704; };
+  [1.36, 2.86, 5.39, 9.89, 20].forEach((q, i) => { const e = i < 4 ? .08 : .1; near(`nỉ nhanh, tốc độ lăn để chạy ${i + 1} lượt (mph; ước lượng ${q})`, need(i + 1, 'fast'), q * (1 - e), q * (1 + e)); });
+  const m = need(3, 'medium'), s = need(3, 'slow'), f = need(3, 'fast'); ok('3 lượt: nỉ nhanh < vừa < chậm, chậm không quá 1.5 lần nhanh', f < m && m < s && s < 1.5 * f, [f, m, s].map(x => x.toFixed(2)).join(' / '));
+  const hard = mk([{ id: 0, x: -.635, z: .3 }]), k = 18 * .44704 / hard.strike({ dir: 0, elev: 0, speed: 1, a: 0, b: 0 }).ballSpeed;
+  hard.setBalls([{ id: 0, x: -.635, z: .3 }]); hard.strike({ dir: 0, elev: 0, speed: k, a: 0, b: 0 }); near('bi cái 18 mph dọc bàn: số lượt', dist(hard), 4, 4.8);
+  for (const v of [1, 2, 3]) { const w = mk([{ id: 0, x: .4, z: .5 }]), b = w.getBall(0); b.vel.z = v; b.w.x = v / R; w.isMoving(); let hit = false, u = 0, vin = 0; w.simulate(5, { until: q => { const c = Math.hypot(q.S[3], q.S[5]); if (!hit && q.events.length) hit = true; if (!hit) vin = c; else if (q.st[0] === 2) { u = c; return true; } } }); near(`vuông góc ${v} m/s, lăn tới lăn lại`, u / vin, .48, .60); }
+  { const w = mk([{ id: 0, x: -1, z: 0 }, { id: 1, x: -1 + 2 * R + .001, z: 0 }]), b = w.getBall(0); b.vel.x = .8; b.w.z = -.8 / R; w.simulate(40); near('bi cái lăn chính diện: quãng bi đích / quãng bi cái', (w.getBall(1).pos.x + 1 - 2 * R - .001) / (w.getBall(0).pos.x + 1), 6.3, 7.5); }
+  let best = null; for (let v = 1.4; v < 2.2; v += .02) { const w = mk([{ id: 0, x: -.635, z: .3 }]); w.strike({ dir: 0, elev: 0, speed: v / 1.369, a: 0, b: 0 }); const c = w.simulate(60).filter(e => e.type === 'cushion'); if (c.length === 1 && (!best || w.S[0] < best.x)) best = { x: w.S[0], t: w.time - c[0].t }; }
+  near('lag nỉ nhanh, từ lúc chạm băng xa tới khi dừng sát băng gần (s)', best.t, 6.5, 8);
+}
+
 head('6. Massé, swerve, jump');
 {
   const go = (a, b, el, v, t) => { const w = big([{ id: 0, x: 0, z: 0 }]); w.strike({ dir: 0, elev: el / DEG, speed: v, a, b }); run(w, t); return w; };
@@ -135,7 +151,7 @@ head('7. Cụm bi, bảo toàn');
 
 head('8. Phá bi');
 for (const [n, name] of [[15, '8 bi'], [9, '9 bi']]) {
-  let pot = 0, sX = 0, sN = 0, rails = 0, t = 0, tm = 0, scr = 0, any = 0, off = 0, bad = 0, spd = 0, tmax = 0; const M = 100, Z = [0, .12, .25, .35, .45]; // trung bình trên 5 vị trí đặt bi cái
+  let pot = 0, sX = 0, sN = 0, rails = 0, t = 0, tm = 0, scr = 0, any = 0, off = 0, bad = 0, spd = 0, tmax = 0; const M = n === 9 ? 300 : 100, Z = [0, .12, .25, .35, .45]; // trung bình trên 5 vị trí đặt bi cái; 9 bi: 100 cú sai số ±5% là quá thô
   for (let k = 0; k < M; k++) {
     const r = rng(k + 1), L = rack(n, k); L[0].x = -.66; L[0].z = Z[k % 5]; const w = mk(L), c = w.getBall(0);
     const f = w.getBall(1).pos, dir = Math.atan2(f.z - c.pos.z, f.x - c.pos.x) + (r() - .5) * .008;
@@ -159,9 +175,9 @@ head('9. Lỗ');
   for (const p of T.pockets) for (const v of [.6, 1.5, 3, 6, 9]) { const o = p.kind === 'corner' ? [p.x - p.sx * .6, p.z - p.sz * .6] : [0, p.z - p.sz * .5]; const r = shoot(o[0], o[1], p.x, p.z, v); n++; if (r.pot === p.id) all++; else res.push(p.id + '@' + v); }
   ok('vào giữa lỗ mọi tốc độ 0.6-9 m/s', all === n, all + '/' + n + ' ' + res);
   // quét lệch ngang: độ rộng chấp nhận (mm) theo tốc độ
-  const acc = (v, tb) => { const p = tb.pockets[3], u = Math.SQRT1_2; let c = 0; for (let k = -40; k <= 40; k++) { const o = k * .001; if (shoot(p.x - .7 * u - o * u, p.z - .7 * u + o * u, p.x - o * u, p.z + o * u, v, true, tb).pot === 3) c++; } return c; };
+  const acc = (v, tb) => { const p = tb.pockets[3], u = Math.SQRT1_2; let c = 0; for (let k = -80; k <= 80; k++) { const o = k * .0005; if (shoot(p.x - .7 * u - o * u, p.z - .7 * u + o * u, p.x - o * u, p.z + o * u, v, true, tb).pot === 3) c++; } return c / 2; };
   const a1 = acc(1, T), a6 = acc(7, T), ap = acc(1, B.Table.make({ pocket: 'pro' })), ae = acc(1, B.Table.make({ pocket: 'easy' }));
-  near('độ rộng nhận bi lỗ góc, 1 m/s (mm)', a1, 58, 80, 0); ok('mạnh thì khó vào hơn; pro < WPA < rộng', a6 < a1 && ap < a1 && a1 < ae, `7m/s:${a6} pro:${ap} rộng:${ae}`);
+  near('độ rộng nhận bi lỗ góc, 1 m/s (mm)', a1, 58, 80, 1); ok('mạnh thì khó vào hơn; pro < WPA < rộng', a6 < a1 && ap < a1 && a1 < ae, `7m/s:${a6} pro:${ap} rộng:${ae}`);
   // dọc băng chạm sâu hàm -> rung
   let rattle = 0, rin = 0; for (let k = 0; k < 40; k++) { const r = shoot(.2, T.b - R - .001 - k * .0008, T.a, T.b - R - .001 - k * .0008 + .004, 3.5); const j = r.ev.filter(e => e.type === 'cushion' && e.kind === 'jaw').length; if (r.pot === null && j >= 2) rattle++; if (r.pot !== null) rin++; }
   ok('bi dọc băng mạnh: có rung hàm nhả ra, có vào', rattle > 0 && rin > 0, 'rung ra ' + rattle + ', vào ' + rin);

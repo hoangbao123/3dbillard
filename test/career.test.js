@@ -102,6 +102,8 @@ test('cơ khác nhau thấy được; số trong cửa hàng đúng với vật 
     if (c.kind === 'break') assert(v >= 12 && v <= 13, c.id + v); else assert(v >= 8.8 && v <= 10.6, c.id + v);
     const f = C.cueFacts(c); assert(f.length >= 5 && f.every(o => o.label && typeof o.value === 'string' && !/NaN|undefined/.test(o.value))); assert(c.chalkUse > 0);
   }
-  assert(k('quan').squirt >= 4 * k('rong').squirt); assert(P.safeOffset(k('mem'), 0) - P.safeOffset(k('quan'), 0) > 0.1); assert(C.ballSpeed(k('rong')) - C.ballSpeed(k('quan')) > 1.2);
+  for (const c of C.CUES) assert(c.squirt >= 1.5 && c.squirt <= 3, c.id + ': squirt ngoài khoảng đo thật');
+  const order = ['quan', 'phong', 'ghep', 'carbon', 'rong'].map(k); for (let i = 1; i < order.length; i++) assert(order[i].squirt < order[i - 1].squirt && order[i].tipFriction > order[i - 1].tipFriction && C.ballSpeed(order[i]) > C.ballSpeed(order[i - 1]) && order[i].chalkUse <= order[i - 1].chalkUse, 'cơ đắt hơn phải tốt hơn: ' + order[i].id);
+  assert(k('quan').squirt - k('rong').squirt >= 1); assert(P.safeOffset(k('mem'), 0) - P.safeOffset(k('quan'), 0) > 0.1); assert(C.ballSpeed(k('rong')) - C.ballSpeed(k('quan')) > 1.2);
 });
 console.log('career: ' + n + ' bài test đạt');

@@ -1,7 +1,7 @@
 // node test/ai.test.js [số ván mỗi cặp] : AI thật + physics thật. Mất khoảng 2 phút trên máy 4 nhân.
 'use strict';
 for (const f of ['table', 'physics', 'rules', 'career', 'ai']) require('../js/' + f + '.js');
-const assert = require('assert'), B = globalThis.Bida, RACKS = +process.argv[2] || 12;
+const assert = require('assert'), B = globalThis.Bida, RACKS = +process.argv[2] || 12, KICKS = +process.env.KICKS || 100, KICK_MIN = Math.ceil(KICKS * 0.69);
 function rngOf(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const okShot = r => { for (const k of ['dir', 'elev', 'speed', 'a', 'b']) assert(isFinite(r.shot[k]), k); assert(r.shot.speed > 0 && r.shot.speed <= 13 && r.shot.elev >= 0 && r.shot.elev < 1.5 && Math.hypot(r.shot.a, r.shot.b) < 0.75 && r.desc); };
 
@@ -29,10 +29,19 @@ async function match(game, a, b, race, seed) {
   return { w: g.matchWinner, st };
 }
 
-// Các ván so trình chạy song song trên nhiều luồng cho nhanh; kết quả không phụ thuộc thứ tự.
+// Bi cái bị 6 bi che kín, phải kick tìm bi 1: thế cố định, chỉ khác hạt giống tay run
+const G = (game, over) => Object.assign(B.Rules.restore(Object.assign(B.Rules.create(game, { players: [{ name: 'A', ai: 'pro' }, { name: 'B', ai: 'pro' }], raceTo: 1 }).serialize(), { phase: 'play', ballInHand: null })), over);
+async function kick(seed) {
+  const w = B.Physics.createWorld({ table: B.Table.make() }), g = G('9');
+  w.setBalls([{ id: 0, x: 0, z: 0 }].concat([4, 5, 6, 7, 8, 9].map((id, i) => ({ id, x: 0.085 * Math.cos(i * 0.72 - 1.8), z: 0.085 * Math.sin(i * 0.72 - 1.8) })), [{ id: 1, x: 0.9, z: 0.1 }]));
+  const r = await B.AI.think(w, g, 'vodich', { rng: rngOf(seed) }); okShot(r); const before = B.Rules.snapshot(w); w.strike(r.shot);
+  return { legal: !g.evaluate(w, w.simulate(20), { call: r.call, before }).foul, ms: r.stats.ms };
+}
+
+// Các ván so trình và loạt kick chạy song song trên nhiều luồng cho nhanh; kết quả không phụ thuộc thứ tự.
 const TH = require('worker_threads');
 if (!TH.isMainThread) {
-  TH.parentPort.on('message', async j => { if (!j) return process.exit(0); try { const r = await match(...j.args); TH.parentPort.postMessage({ i: j.i, r }); } catch (e) { TH.parentPort.postMessage({ i: j.i, err: e.stack }); } });
+  TH.parentPort.on('message', async j => { if (!j) return process.exit(0); try { const r = j.args[0] === 'kick' ? await kick(j.args[1]) : await match(...j.args); TH.parentPort.postMessage({ i: j.i, r }); } catch (e) { TH.parentPort.postMessage({ i: j.i, err: e.stack }); } });
   return;
 }
 function runAll(jobs) {
@@ -48,16 +57,12 @@ function runAll(jobs) {
   for (let i = 1; i < B.AI.LEVELS.length; i++) assert(B.AI.LEVELS[i].aimErr < B.AI.LEVELS[i - 1].aimErr);
   for (const l of B.AI.LEVELS) assert(l.id in B.Career.RATING && B.Career.cueOf(l.cue) && B.Career.cueOf(l.breakCue));
 
-  // Thế bi bị che kín: vẫn phải trả cú trong hạn; tay cao phải kick trúng phần lớn
   const T = B.Table.make(), w = B.Physics.createWorld({ table: T });
-  const G = (game, over) => Object.assign(B.Rules.restore(Object.assign(B.Rules.create(game, { players: [{ name: 'A', ai: 'pro' }, { name: 'B', ai: 'pro' }], raceTo: 1 }).serialize(), { phase: 'play', ballInHand: null })), over);
-  w.setBalls([{ id: 0, x: 0, z: 0 }].concat([4, 5, 6, 7, 8, 9].map((id, i) => ({ id, x: 0.085 * Math.cos(i * 0.72 - 1.8), z: 0.085 * Math.sin(i * 0.72 - 1.8) })), [{ id: 1, x: 0.9, z: 0.1 }]));
-  let hit = 0;
-  for (let i = 0; i < 6; i++) {
-    const g = G('9'), r = await B.AI.think(w, g, 'vodich', { rng: rngOf(i) }); okShot(r); assert(r.stats.ms < 2500, 'nghĩ quá lâu ' + r.stats.ms);
-    const c = w.clone(), before = B.Rules.snapshot(c); c.strike(r.shot); if (!g.evaluate(c, c.simulate(20), { call: r.call, before }).foul) hit++;
-  }
-  console.log('kick khi bị che: hợp lệ ' + hit + '/6'); assert(hit >= 3);
+  // Thế bi bị che kín: vẫn phải trả cú trong hạn; tay cao phải kick trúng phần lớn.
+  // Đo 600 cú: vodich hợp lệ 81%; cao thủ tỉnh 55%, tay khá 33%. Với 100 cú, ngưỡng 69: AI đúng trượt oan ~0,2%, AI tụt xuống cỡ cao thủ tỉnh lọt ~0,3%.
+  const ks = await runAll(Array.from({ length: KICKS }, (_, i) => ['kick', i])), hit = ks.filter(k => k.legal).length;
+  assert(ks.every(k => k.ms < 2500), 'nghĩ quá lâu ' + Math.max(...ks.map(k => k.ms)));
+  console.log('kick khi bị che: hợp lệ ' + hit + '/' + KICKS); assert(hit >= KICK_MIN, 'kick hợp lệ quá ít: ' + hit);
 
   // Không giữ luồng chính quá lâu
   let last = performance.now(), worst = 0, on = true; const spin = () => { const n = performance.now(); worst = Math.max(worst, n - last); last = n; if (on) setImmediate(spin); }; spin();

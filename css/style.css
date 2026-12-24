@@ -284,6 +284,27 @@ button.li h3 { font-size: 21px; }
 #dlg .foot { margin: 14px 0 -24px; padding: 12px 0 20px; position: sticky; bottom: 0; background: var(--felt); display: flex; flex-wrap: wrap; gap: 10px; }
 #dlg .fld { grid-template-columns: 110px 1fr; border-color: var(--felt-lit); }
 
+/* mục Vật lý: hình trước, thanh trượt ngay dưới, chữ sau */
+.lnk { min-height: 44px; padding: 6px 0; background: none; border: 0; color: var(--chalk); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+.thlead { padding: 4px 0 10px; color: var(--mute); max-width: 62ch; }
+.thlist { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; } .thlist .mi { margin: 0; font-size: 24px; line-height: 1.2; } .thlist .mi small { display: block; margin-top: 2px; }
+.thl { display: grid; gap: 14px; }
+.thfig canvas { display: block; width: 100%; border-radius: 8px; }
+.thbar { display: flex; gap: 12px; align-items: center; padding-top: 10px; } .thbar .btn { flex: none; } .thbar p { font-size: 17px; line-height: 1.4; font-weight: 500; min-height: 2.8em; display: flex; align-items: center; }
+.thc { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; } .thc label, .thopt > span { font-weight: 500; } .thc output { font: 600 19px/1.3 var(--head); } .thc input { grid-column: 1 / -1; height: 44px; margin-top: -6px; touch-action: pan-y; }
+.thopt { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0 10px; }
+.thn { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 15px; } .thn th { text-align: left; font-weight: 500; padding: 7px 8px 7px 0; } .thn thead th { font-size: 14px; color: var(--mute); padding: 4px 8px 4px 0; }
+.thn tr { border-bottom: 1px solid #14443f; } .thn td { font: 600 20px/1.3 var(--head); padding: 4px 8px 4px 0; white-space: nowrap; } .thn td + td { font-weight: 500; color: var(--mute); } .thn small { display: block; font: 400 13px/1.3 var(--body); white-space: normal; }
+.thn th i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 9px; vertical-align: -2px; }
+.thwhy { font-size: 14px; line-height: 1.45; color: var(--mute); padding-top: 8px; max-width: 66ch; }
+.thtxt { display: grid; gap: 12px; } .thtxt > p { max-width: 64ch; } .thtip { padding: 12px 14px; background: var(--felt); border-radius: 8px; } .thtip b { display: block; font: 600 20px/1.25 var(--head); }
+.thtxt summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font: 600 20px/1.2 var(--head); } .thtxt summary::before { content: ""; width: 0; height: 0; margin: 0 12px 0 4px; border: 6px solid transparent; border-left: 9px solid var(--chalk); border-right: 0; } .thtxt details[open] summary::before { transform: rotate(90deg); }
+.theq { padding: 8px 0; } .theq span { display: block; font: 500 19px/1.6 "Cambria Math", Cambria, Georgia, "Times New Roman", serif; } .theq p { font-size: 15px; color: var(--mute); } .theq :is(sub, sup), .thsym :is(sub, sup) { font-size: .72em; line-height: 0; }
+.thsym { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; padding: 10px 0 6px; font-size: 15px; border-top: 1px solid #14443f; } .thsym dt { font: 500 17px/1.4 "Cambria Math", Cambria, Georgia, serif; white-space: nowrap; }
+.thsrc { font-size: 14px; } .thnav { margin-left: auto; display: flex; gap: 8px; } #panel > footer #thtry { min-width: 0; }
+
+@media (min-width: 901px) and (min-height: 521px) { .thside { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; } #thnum { grid-column: 1 / -1; } }
+
 @media (max-width: 1100px) {
   #peek { padding: 0; width: 44px; } #peek span { display: none; }
   #coins { position: static; align-self: flex-end; } #coins div { animation-name: fade; } #coins:empty { display: none; }
@@ -387,4 +408,8 @@ button.li h3 { font-size: 21px; }
 #menu, #panel > .body { --bg: var(--felt); background-image: linear-gradient(var(--bg) 40%, transparent), linear-gradient(transparent, var(--bg) 60%), linear-gradient(#000a, transparent), linear-gradient(transparent, #000a); background-position: 0 0, 0 100%, 0 0, 0 100%; background-size: 100% 36px, 100% 36px, 100% 10px, 100% 14px; background-repeat: no-repeat; background-attachment: local, local, scroll, scroll; }
 #panel > .body { --bg: var(--felt-deep); }
 @media (max-width: 760px) { #menu { background: none; } }
+@media (max-width: 560px) { .thlist { grid-template-columns: 1fr; gap: 2px; } .thl { gap: 10px; } .thbar { padding-top: 8px; } .thbar p { font-size: 15px; } #panel > footer:has(#thtry) { gap: 8px; } #panel > footer:has(#thback) .btn { padding: 8px 10px; } }
+@media (max-height: 520px) and (min-width: 700px) { /* điện thoại nằm ngang: hình bên trái, thanh trượt bên phải */
+  .thl { grid-template-columns: 1.25fr 1fr; gap: 10px 20px; align-items: start; } .thtxt { grid-column: 1 / -1; } .thbar p { font-size: 14px; } .thc input { margin-top: -10px; } .thopt { padding: 0 0 6px; }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 3s !important; animation-timing-function: step-end !important; transition: none !important; } #coins div { animation: none; } }

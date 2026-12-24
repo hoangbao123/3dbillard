@@ -5,7 +5,7 @@ Mọi chữ hiển thị: tiếng Việt có dấu. Mục tiêu số 1: vật l�
 
 ## Quy ước chung
 - Script thường (KHÔNG ES module, không bundler, không minify), mỗi file: `(function (B) { 'use strict'; ... })(globalThis.Bida = globalThis.Bida || {});`
-- Thứ tự nạp: three, table, physics, rules, ai, drills, career, audio, scene, ui, main.
+- Thứ tự nạp: three, table, physics, rules, ai, drills, career, audio, scene, theory, ui, main.
 - `table, physics, rules, ai, drills, career` phải chạy được trong Node (không đụng DOM/THREE lúc nạp; localStorage phải try/catch).
 - SI: mét, giây, kg, radian. Trục như three.js: x dọc bàn, y lên, z ngang bàn. Mặt nỉ y=0. Bi nằm ở y=R. Phá bi từ -x sang +x.
 - Góc hướng `dir`: vector (cos dir, 0, sin dir). "Bên phải người đánh" = (-sin dir, 0, cos dir) (= dir × up).
@@ -118,6 +118,9 @@ s.pick(clientX,clientY) -> { ball:id|null, pocket:id|null, point:{x,z}|null }
 s.resize() ; s.render() ; s.stats
 ```
 Đẹp như phòng bida thật: đèn bàn thả trên cao, nỉ có vân, băng cao su bọc nỉ, gỗ véc-ni, chấm kim cương, miệng lỗ da/nhựa đen, bi phenolic bóng có phản chiếu, bi sọc và số đúng màu, bi cái có chấm đỏ để thấy xoáy, sàn, tường tối.
+
+## theory.js → `B.Theory` (mục Vật lý)
+`LESSONS` = 8 bài `{ id, name, q, ctl:[thanh trượt ≤ 2], opt?, model(v, env), draw, text, tip, eq, sym(env), seen }`. `model(id, v, env)` chạy được trong Node, mọi đường đi và số đo lấy từ B.Physics; trả `{ F: khung hình, T, nums:[{label, game, ideal}], say, go:{balls, shot, p} }`. `setHost(() => ({cloth, params, cue, speedOf}))` do main.js đưa vào để khớp Bàn tự do. Không ghi cứng hằng số vật lý ở file này.
 
 ## ui.js + main.js + index.html + css/style.css
 `B.UI`: DOM (menu, HUD, bảng chọn điểm chạm trên bi cái, thanh lực, độ nâng cơ, bảng điểm, cửa hàng, nhánh đấu, luyện tập, cài đặt, hộp thoại). `main.js`: vòng lặp game, input, trạng thái, nối tất cả.

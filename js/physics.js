@@ -13,26 +13,27 @@
     g: 9.81,
     // --- nỉ ---
     muSlide: 0.20,      // trượt bi-nỉ (Alciatore, billiards.colostate.edu: 0.15-0.4, điển hình 0.2)
-    muRoll: 0.0100,     // cản lăn (0.005-0.015)
+    muRoll: 0.0084,     // cản lăn (0.005-0.015)
     muSpin: 0.0117,     // cản xoáy đứng; gia tốc góc = 5*muSpin*g/(2R), 0.0117 -> ~10 rad/s^2 (đo: 5-15)
     // --- mặt đá ---
     eBed: 0.50,         // độ nảy bi-mặt đá có nỉ (Alciatore ~0.5)
     vHop: 0.05,         // vận tốc đứng nhỏ hơn mức này coi như dính nỉ (nảy < 0.13 mm)
     // --- bi-bi (nhựa phenolic) ---
-    eBall: 0.940,       // hệ số hồi phục (0.92-0.98)
+    eBall: 0.960,       // hệ số hồi phục (0.92-0.98); 0.96 cho bi đích đi xa gấp ~6.5 lần bi cái khi bi cái lăn chính diện (thật 6.5-8)
     muB0: 9.951e-3, muB1: 0.108, muB2: 1.088, // mu = b0 + b1*exp(-b2*v_trượt), Alciatore TP A.14 (số liệu Marlow)
     hertzK: 5.26e8,     // độ cứng Hertz của cặp bi phenolic (E ~ 5.8 GPa) N/m^1.5, chỉ dùng cho cụm bi dính nhau
     clusterGap: 1e-4,   // khe hở nhỏ hơn mức này xem là dính (thời gian chạm thật ~0.25 ms, bi lún ~0.1-0.8 mm)
     // --- băng (Mathavan, Jackson, Parkin 2010) ---
     // Bài báo khớp ee = 0.98, mu_w = 0.14 trên bàn snooker; bàn pool (cao su K-66, nỉ len) đo được nảy kém hơn và bám hơn.
-    // Hiệu chỉnh để: cú mạnh ~8 m/s chạy 4-5 lượt dọc bàn, áp phê nghịch khép góc rõ, áp phê tối đa đập vuông góc bật ~30-35 độ.
-    eCushion: 0.90,     // hồi phục năng lượng của cao su theo phương pháp tuyến tiếp xúc
-    eCushionV: 0.012,   // giảm theo vận tốc pháp tuyến (cao su nóng/lún sâu khi đập mạnh), 1/(m/s)
-    eCushionMin: 0.75,
+    // Hiệu chỉnh (cùng muRoll nỉ nhanh) theo tốc độ lăn cần để chạy 1/2/3/4/5 lượt dọc bàn 9 ft: 1.36/2.86/5.39/9.89/~20 mph
+    // (ước lượng của Jewett cho bàn điển hình, không phải số đo chính xác); cú 18 mph chạy 4-4.8 lượt; áp phê nghịch khép góc rõ.
+    eCushion: 0.98,     // hồi phục năng lượng của cao su theo phương pháp tuyến tiếp xúc
+    eCushionV: 0.0283,  // giảm theo vận tốc pháp tuyến (cao su nóng/lún sâu khi đập mạnh), 1/(m/s)
+    eCushionMin: 0.70,
     muCushion: 0.26,    // ma sát bi-băng
     muCushionBed: 0.212,// ma sát bi-nỉ trong lúc ép băng
     tCushion: 0.006,    // thời gian bi lún vào cao su (~5-10 ms): đủ để bi hở nỉ vài mm bị mũi băng ép chạm nỉ ngay trong va chạm
-    eJaw: 0.86,         // mặt hàm lỗ có miếng lót cứng nên nảy kém hơn
+    eJaw: 0.80,         // mặt hàm lỗ có miếng lót cứng nên nảy kém hơn
     // --- lỗ ---
     eLiner: 0.16, muLiner: 0.12, linerTilt: 0.25, // thành sau (da/nhựa) nghiêng ~14 độ nên ép bi đi xuống
     eRim: 0.30, muRim: 0.20,
@@ -42,13 +43,13 @@
     // --- đầu cơ ---
     cueMass: 0.54,      // 19 oz
     cueEff: 0.80,       // hồi phục đầu cơ da (cơ đánh 0.71-0.81, cơ phá phenolic ~0.87)
-    cueSquirt: 2.0,     // góc squirt (độ) khi đánh lệch 0.5R; cơ thường 2-2.5, cơ low-deflection ~1
+    cueSquirt: 2.0,     // góc squirt (độ) khi đánh lệch 0.5R; cơ thường 2-2.5, cơ low-deflection ~1.7-1.8
     tipFriction: 0.70   // ma sát đầu cơ-bi khi có lơ tốt (0.6-0.7)
   };
   const CLOTHS = {
-    fast: { name: 'Nỉ nhanh (thi đấu)', muSlide: 0.20, muRoll: 0.0095, muSpin: 0.0117 },
-    medium: { name: 'Nỉ vừa', muSlide: 0.22, muRoll: 0.0125, muSpin: 0.0140 },
-    slow: { name: 'Nỉ chậm (quán)', muSlide: 0.25, muRoll: 0.0165, muSpin: 0.0175 }
+    fast: { name: 'Nỉ nhanh (thi đấu)', muSlide: 0.20, muRoll: 0.0084, muSpin: 0.0117 },
+    medium: { name: 'Nỉ vừa', muSlide: 0.22, muRoll: 0.0108, muSpin: 0.0140 },
+    slow: { name: 'Nỉ chậm (quán)', muSlide: 0.25, muRoll: 0.0142, muSpin: 0.0175 }
   };
 
   const H = 1 / 480;
