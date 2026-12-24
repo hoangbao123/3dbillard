@@ -260,6 +260,7 @@ button.li h3 { font-size: 21px; }
 #corner .call button:hover { background: var(--felt-lit); } #corner .call button[aria-pressed=true] { background: var(--chalk); color: #06212c; }
 #corner .call svg { width: 24px; height: 24px; }
 #note { font-size: 14px; color: var(--ivory); background: #08282acc; border-radius: 8px; padding: 5px 12px; pointer-events: none; }
+#corner .btn.on { background: var(--chalk); border-color: var(--chalk); color: #06212c; } #corner .btn.on:hover:not(:disabled) { background: #93cdee; }
 #corner .warn { background: #7d2a1b; border-radius: 8px; padding: 9px 14px; font-size: 14px; font-weight: 500; }
 #corner .call .g { padding-left: 10px; }
 #coins { position: absolute; right: 4px; top: 2px; pointer-events: none; display: grid; gap: 4px; justify-items: end; }

@@ -235,6 +235,8 @@
     // Chèn vào shader: n = pháp tuyến thế giới. Bi: phần dưới khuất đèn và bị chính bóng của nó che nên tối dần. Băng: mặt dưới nhận ánh nỉ hắt lên.
     const inject = (m, code, key) => { m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n{ vec3 wN = inverseTransformDirection(normal, viewMatrix); ' + code + ' }'); }; m.customProgramCacheKey = () => key; return m; };
     const BALL_AO = 'float g = smoothstep(-1.0, 0.45, wN.y); reflectedLight.indirectDiffuse *= mix(0.16, 1.0, g); reflectedLight.indirectSpecular *= mix(0.30, 1.0, g);\n#ifdef USE_CLEARCOAT\nclearcoatSpecularIndirect *= mix(0.40, 1.0, g);\n#endif\n';
+    // Thân, chân bàn: ánh đèn rọi xuống thảm quanh bàn rồi hắt ngược lên, màu nâu đỏ của thảm, càng gần sàn càng rõ
+    const FLOOR_GI = k => 'float wy = cameraPosition.y - (vec4(vViewPosition, 0.0) * viewMatrix).y; reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.90, 0.65, 0.53) * ' + k.toFixed(2) + ' * smoothstep(0.80, -0.70, wN.y) * mix(1.0, 0.55, smoothstep(-0.75, -0.05, wy));';
     const CUSH_GI = 'reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.30, 0.285, 0.26) * smoothstep(0.35, -0.55, wN.y);';
     // vật liệu bóng có lớp véc-ni; máy yếu dùng Standard
     const gloss = o => { if (Q.phys) return new THREE.MeshPhysicalMaterial(o); const p = Object.assign({}, o); if (p.clearcoat) p.roughness = Math.min(p.roughness, 0.16 + (p.clearcoatRoughness || 0)); delete p.clearcoat; delete p.clearcoatRoughness; delete p.sheen; delete p.sheenRoughness; delete p.sheenColor; return new THREE.MeshStandardMaterial(p); };
@@ -381,7 +383,7 @@
     }
 
     // ------------------------------------------------------------ bàn
-    let M = {}, legsG = null;
+    let M = {}, legsG = null, chalks = [];
     function buildTable() {
       disposeTree(tableG); tableG = new THREE.Group(); scene.add(tableG);
       const { a, b, cushionDepth: dep, railWidth: rwid, railTop: top, noseH } = T, bx = a + dep, bz = b + dep, ox = bx + rwid, oz = bz + rwid;
@@ -395,8 +397,8 @@
       M.cloth = qName === 'high' ? new THREE.MeshPhysicalMaterial(Object.assign({ sheen: 0.35, sheenRoughness: 0.55, sheenColor: new THREE.Color(theme.cloth).lerp(new THREE.Color('#fff'), 0.35) }, clothO)) : std(clothO);
       M.cush = inject(std(Object.assign({}, clothO)), CUSH_GI, 'cush');
       M.woodTex = tex(woodCanvas(theme.wood, Q.tex, Q.tex, 1), true, [1 / 1.1, 1 / 0.42], THREE.MirroredRepeatWrapping);
-      M.wood = gloss({ map: M.woodTex, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.13, envMapIntensity: 0.6 });
-      M.body = gloss({ map: M.woodTex, color: '#b9aca4', roughness: 0.5, clearcoat: 0.6, clearcoatRoughness: 0.18, envMapIntensity: 1.5 });
+      M.wood = gloss({ map: M.woodTex, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.13, envMapIntensity: 0.6 }); inject(M.wood, FLOOR_GI(0.22), 'wood' + Q.phys);
+      M.body = gloss({ map: M.woodTex, color: '#b9aca4', roughness: 0.5, clearcoat: 0.6, clearcoatRoughness: 0.18, envMapIntensity: 1.5 }); inject(M.body, FLOOR_GI(1.05), 'body' + Q.phys);
       const lea = normalCanvas(256, (x, y) => { const t = noise(x / 5, y / 5, 256 / 5 | 0, 256 / 5 | 0); return t * 1.5 + NT[(x + y * 256) & 65535] * 0.25; }, 0.9);
       M.liner = std({ color: '#17150f', roughness: 0.52, normalMap: tex(lea, false, [14, 14]), normalScale: new THREE.Vector2(0.35, 0.35), envMapIntensity: 0.9 });
       M.liner2 = M.liner.clone(); M.liner2.side = THREE.BackSide; const bag = std({ color: '#2c1b12', vertexColors: true, roughness: 0.75, side: THREE.BackSide, normalMap: tex(lea, false, [6, 2]), envMapIntensity: 0.25 });
@@ -406,9 +408,22 @@
       const metal = std({ color: '#a8854a', metalness: 1, roughness: 0.3 });
 
       // mặt nỉ khoét lỗ (phần ngoài nằm khuất dưới gỗ)
-      const sh = new THREE.Shape(), ex = ox - 0.02, ez = oz - 0.02; sh.moveTo(-ex, -ez); sh.lineTo(ex, -ez); sh.lineTo(ex, ez); sh.lineTo(-ex, ez); sh.closePath();
-      for (const p of T.pockets) { const h = new THREE.Path(); h.absarc(p.x, -p.z, p.r + 0.002, 0, 2 * PI, true); sh.holes.push(h); }
-      const bed = new THREE.ShapeGeometry(sh, 40); bed.rotateX(-PI / 2); mesh(bed, M.cloth, tableG, { recv: true });
+      // Lưới tự chia: ô chữ nhật chung đỉnh, quanh mỗi lỗ là vành nối cung tròn với 4 góc ô. Không có tam giác mảnh nên không hở khe.
+      const ex = ox - 0.02, ez = oz - 0.02, bed = (() => {
+        const pc = T.pockets.find(p => p.sx === 1 && p.sz === 1), ps = T.pockets.find(p => p.sx === 0 && p.sz === 1), hw = Math.max(pc.r, ps.r) + 0.012, z0 = Math.min(pc.z, ps.z) - hw, z1 = Math.max(pc.z, ps.z) + hw;
+        const span = (u, v, n) => { const o = []; for (let i = 0; i < n; i++) o.push(lerp(u, v, i / n)); return o; }, both = h => h.slice().reverse().map(v => -v).concat(h);
+        const xs = both([hw].concat(span(hw, pc.x - hw, 4).slice(1), [pc.x - hw, pc.x + hw, ex])), zs = both([z0 / 3, z0, z1, ez]);
+        const pos = [], uv = [], nor = [], ix = [], vert = (x, z) => { pos.push(x, 0, z); uv.push(x, -z); nor.push(0, 1, 0); return pos.length / 3 - 1; };
+        const id = zs.map(z => xs.map(x => vert(x, z))), tri = (p, q, w) => { const c = (pos[q * 3 + 2] - pos[p * 3 + 2]) * (pos[w * 3] - pos[p * 3]) - (pos[q * 3] - pos[p * 3]) * (pos[w * 3 + 2] - pos[p * 3 + 2]); if (c > 0) ix.push(p, q, w); else ix.push(p, w, q); };
+        for (let j = 0; j + 1 < zs.length; j++) for (let i = 0; i + 1 < xs.length; i++) {
+          const A = id[j][i], Bb = id[j][i + 1], C = id[j + 1][i + 1], D = id[j + 1][i], p = T.pockets.find(k => k.x > xs[i] && k.x < xs[i + 1] && k.z > zs[j] && k.z < zs[j + 1]);
+          if (!p) { tri(A, Bb, C); tri(A, C, D); continue; }
+          const N = 64, cor = [C, D, A, Bb], arcV = []; for (let k = 0; k < N; k++) arcV.push(vert(p.x + (p.r + 0.002) * Math.cos(k / N * 2 * PI), p.z + (p.r + 0.002) * Math.sin(k / N * 2 * PI)));
+          for (let k = 0; k < N; k++) { const c = k / (N / 4) | 0; tri(arcV[k], arcV[(k + 1) % N], cor[c]); if (k % (N / 4) === 0) tri(arcV[k], cor[c], cor[(c + 3) % 4]); }
+        }
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); return g;
+      })();
+      mesh(bed, M.cloth, tableG, { recv: true });
 
       // lớp phủ: tối dần sát băng, vết lơ, vệt mòn chỗ phá
       const ow = 1024, oh = Math.round(ow * bz / bx), oc = mkCanvas(ow, oh), g = oc.getContext('2d'), sc = ow / (2 * bx), X = x => (x + bx) * sc, Z = z => (z + bz) * sc;
@@ -433,13 +448,14 @@
         const P = c.pts.map(p => [p.x, p.z]), sub = (p, q) => { const x = p[0] - q[0], z = p[1] - q[1], l = Math.hypot(x, z); return [x / l, z / l]; };
         const t = sub(P[2], P[1]), cx = (P[0][0] + P[1][0] + P[2][0] + P[3][0]) / 4, cz = (P[0][1] + P[1][1] + P[2][1] + P[3][1]) / 4;
         const inn = (p, d) => { let q = [-d[1], d[0]]; if ((cx - p[0]) * q[0] + (cz - p[1]) * q[1] < 0) q = [-q[0], -q[1]]; return q; };
-        const nb = inn(P[1], t), j1 = sub(P[0], P[1]), j2 = sub(P[3], P[2]), n1 = inn(P[1], j1), n2 = inn(P[2], j2);
+        const nb = inn(P[1], t), bk = [P[0][0] + nb[0] * 0.0012, P[0][1] + nb[1] * 0.0012], j1 = sub(P[0], P[1]), j2 = sub(P[3], P[2]), n1 = inn(P[1], j1), n2 = inn(P[2], j2);
+        // lưng băng lấn 1,2 mm vào gỗ, thấp hơn mặt gỗ 0,2 mm: kín khe đen ở mối ghép mà không trùng mặt
         const rings = LV.map(([d, dj, y]) => {
           const rl = [P[1][0] + nb[0] * d, P[1][1] + nb[1] * d], q1 = [P[1][0] + n1[0] * dj, P[1][1] + n1[1] * dj], q2 = [P[2][0] + n2[0] * dj, P[2][1] + n2[1] * dj];
-          const A = isect(P[0], t, q1, j1), C1 = isect(rl, t, q1, j1), C2 = isect(rl, t, q2, j2), Z2 = isect(P[0], t, q2, j2), f = 0.0055, o = [A];
+          const A = isect(bk, t, q1, j1), C1 = isect(rl, t, q1, j1), C2 = isect(rl, t, q2, j2), Z2 = isect(bk, t, q2, j2), f = 0.0055, o = [A];
           const fil = (c, u, v) => { for (let i = 0; i <= 5; i++) { const s = i / 5, k0 = (1 - s) * (1 - s) * f, k1 = s * s * f; o.push([c[0] + u[0] * k0 + v[0] * k1, c[1] + u[1] * k0 + v[1] * k1]); } };
           fil(C1, j1, t); fil(C2, [-t[0], -t[1]], j2); o.push(Z2);
-          const yb = y > noseH ? lerp(noseH, top, (y - noseH) / 0.0027) : y;
+          const yb = y > noseH ? lerp(noseH, top - 0.0002, (y - noseH) / 0.0027) : y;
           return o.map(p => { const e = clamp(((p[0] - rl[0]) * nb[0] + (p[1] - rl[1]) * nb[1]) / (dep - d), 0, 1); return [p[0], lerp(y, yb, e), p[1]]; });
         });
         const pos = [], uv = [], tri = (p, q, s) => { // tự hướng ra ngoài theo tâm khối
@@ -458,8 +474,8 @@
       const railShape = (hx, hz, back, cc1, cc2, sd) => { // thanh song song trục 1: hx = mép ngoài dọc, hz = mép ngoài ngang
         const o = [], w = [], th0 = Math.asin((back - cc2) / rw);        // giao cung lỗ góc với lưng băng
         // nửa dương: từ giữa ra góc
-        if (sd) { const ts = Math.asin((back - sd.z) / (sd.r + LW)); arc(0, sd.z, sd.r + LW, PI / 2, ts, 14, tiny, o, w); }
-        arc(cc1, cc2, rw, PI - th0, PI / 4, 16, tiny, o, w);
+        if (sd) { const ts = Math.asin((back - sd.z) / (sd.r + LW)); arc(0, sd.z, sd.r + LW, PI / 2, ts, 14, tiny, o, w); w[w.length - 1] = 0.01; }
+        const ib = w.length; arc(cc1, cc2, rw, PI - th0, PI / 4, 16, tiny, o, w); w[ib] = 0.01; // mép giáp băng gần như không vát: mặt vát tí hon ở đó đọng thành chấm đen, chấm trắng
         arc(hx - Rc, hz - Rc, Rc, PI / 4, PI / 2, 7, 1, o, w); w[w.length - 8] = { d: [-Math.SQRT1_2, -Math.SQRT1_2] }; // ở mòi 45°: vát trượt dọc đường ghép
         const m = o.map((p, i) => [[-p[0], p[1]], w[i].d ? { d: [-w[i].d[0], w[i].d[1]] } : w[i]]).reverse(); if (sd) m.pop();
         for (const [p, k] of m) { o.push(p); w.push(k); } return [o, w];
@@ -501,32 +517,106 @@
       legsG = new THREE.Group(); tableG.add(legsG); const foot = lathe([[0.001, 0.032], [0.030, 0.032], [0.034, 0.012], [0.042, 0.006], [0.042, 0]], 28);
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const x = sx * (a - 0.06), z = sz * (b - 0.02); mesh(leg, M.body, legsG, { p: [x, 0, z], cast: true, recv: true }); mesh(foot, metal, legsG, { p: [x, FLOOR + 0.011, z] }); }
       // cục lơ trên thành
-      const ck = [std({ color: '#1f4f6e', roughness: 0.6 }), std({ color: '#4ea0cc', roughness: 1 })], chalk = (x, z, ry) => { const q = new THREE.Group(); q.position.set(x, top, z); q.rotation.y = ry; tableG.add(q); mesh(loft(roundRect(0.0108, 0.0108, 0.001, 2), null, [{ i: 0, y: 0 }, { i: 0, y: 0.019 }], null), ck[0], q, { cast: true }); mesh(loft(roundRect(0.0107, 0.0107, 0.001, 2), null, [{ i: 0, y: 0.019 }, { i: 0.0012, y: 0.0215 }], null), ck[1], q, { cast: true }); };
+      chalks = [];
+      const chalk = (x, z, ry) => {
+        const q = new THREE.Group(), m = std({ vertexColors: true, roughness: 0.9 }); q.position.set(x, top, z); q.rotation.y = ry; tableG.add(q);
+        for (const [h, l, c] of [[0.0108, [{ i: 0, y: 0 }, { i: 0, y: 0.019 }], '#1f4f6e'], [0.0107, [{ i: 0, y: 0.019 }, { i: 0.0012, y: 0.0215 }], '#4ea0cc']]) { const g = loft(roundRect(h, h, 0.001, 2), null, l, null), n = g.attributes.position.count, k = new THREE.Color(c), a = []; for (let i = 0; i < n; i++) a.push(k.r, k.g, k.b); g.setAttribute('color', new THREE.Float32BufferAttribute(a, 3)); mesh(g, m, q, { cast: true }); }
+        mergeStatic(q); chalks.push({ g: q, m, a: 1, to: 1 });
+      };
       chalk(-a * 0.62, b + 0.05 + rwid * 0.72, 0.4); chalk(a * 0.38, -(b + 0.05 + rwid * 0.70), 1.1);
-      mergeStatic(legsG); mergeStatic(tableG, [legsG]);
+      mergeStatic(legsG); mergeStatic(tableG, [legsG].concat(chalks.map(c => c.g)));
       renderer.shadowMap.needsUpdate = true;
     }
 
     // ------------------------------------------------------------ bi
-    const balls = {}; let ballGeo = null, blobGeo = null, blobTex = null;
+    const balls = {}; let ballGeo = null;
     const ballsG = new THREE.Group(); scene.add(ballsG);
+    // Biến chung cho shader bi: vị trí mọi bi (w: 0 = bỏ qua, 1 = trơn, 2 = sọc), trục sọc, màu, kích thước bàn, vết lơ trên bi cái
+    const v4 = n => Array.from({ length: n }, () => new THREE.Vector4()), v3 = n => Array.from({ length: n }, () => new THREE.Vector3());
+    const BU = { uB: { value: v4(16) }, uAx: { value: v3(16) }, uC: { value: v3(16) }, uT: { value: new THREE.Vector4() }, uCl: { value: new THREE.Vector3() }, uWd: { value: new THREE.Vector3() }, uR: { value: T.R }, uPx: { value: 0.001 }, uMk: { value: v4(3) }, uMc: { value: new THREE.Vector3() } };
+    for (let i = 0; i < 16; i++) { const c = new THREE.Color(i ? COLORS[i > 8 ? i - 8 : i] : '#f7f1e2'); BU.uC.value[i].set(c.r, c.g, c.b); }
+    function setBounce() { // màu nỉ, gỗ mà bi phản chiếu; cùng mức sáng với mặt nỉ trong env map
+      const c = new THREE.Color(theme.cloth).lerp(new THREE.Color('#d8dcdf'), 0.16), w = new THREE.Color(theme.wood);
+      BU.uCl.value.set(c.r, c.g, c.b).multiplyScalar(0.95); BU.uWd.value.set(w.r, w.g, w.b).multiplyScalar(0.9); BU.uT.value.set(T.a, T.b, T.cushionDepth, T.cushionDepth + T.railWidth); BU.uR.value = T.R;
+    }
+    // Mức cao: dò tia từ mặt bi tới các bi khác và mặt nỉ rồi thay vào phần phản chiếu của env map.
+    // Mép vật được làm mềm theo đúng bề rộng một điểm ảnh sau phản chiếu nên không răng cưa, không nhấp nháy khi bi ở xa.
+    const RT_PARS = '\nuniform vec4 uB[16]; uniform vec3 uAx[16]; uniform vec3 uC[16]; uniform vec4 uT; uniform vec3 uCl, uWd; uniform float uR, uPx;\n';
+    const RT = `
+      float bOcc = 0.0; vec3 bGlow = vec3(0.0);
+      {
+        vec3 wN = normalize((vec4(normal, 0.0) * viewMatrix).xyz), wV = (vec4(vViewPosition, 0.0) * viewMatrix).xyz; float dc = length(wV); vec3 V = wV / dc, P = cameraPosition - wV, rd = reflect(-V, wN), O = P - wN * uR;
+        if (O.y > 0.0) {
+          float spread = 2.0 * dc * uPx / (uR * max(dot(wN, V), 0.10)), best = 1e9, cov = 0.0, sh = 0.0, tg = rd.y < -1e-3 ? -P.y / rd.y : 1e4; vec3 hc = vec3(0.0); vec2 G = P.xz + rd.xz * tg;
+          for (int i = 0; i < 16; i++) {
+            if (uB[i].w < 0.5) continue; vec3 c = uB[i].xyz, oc = c - O; float d0 = dot(oc, oc); vec2 g = G - c.xz; sh = max(sh, exp(-dot(g, g) / (uR * uR * 0.9)));
+            if (d0 < uR * uR) continue;
+            float f = uR * uR / d0 * max(dot(wN, oc) / sqrt(d0), 0.0); bOcc += f; bGlow += uC[i] * f;
+            vec3 pc = c - P; float t = dot(pc, rd); if (t <= 0.0 || t > best) continue;
+            float d = sqrt(max(dot(pc, pc) - t * t, 0.0)), w = dc * uPx + t * spread, k = (1.0 - smoothstep(uR - w, uR + w, d)) * min(1.0, uR / w); if (k < 0.004) continue;
+            vec3 hn = (P + rd * (t - sqrt(max(uR * uR - d * d, 0.0))) - c) / uR; best = t; cov = k;
+            vec3 al = uB[i].w > 1.5 ? mix(uC[0], uC[i], 1.0 - smoothstep(0.55, 0.65, abs(dot(hn, uAx[i])))) : uC[i];
+            hc = al * (0.10 + 1.05 * max(hn.y, 0.0)) + al * uCl * 0.5 * max(-hn.y, 0.0);
+          }
+          float m = max(abs(G.x) - uT.x, abs(G.y) - uT.y), w = 0.002 + tg * spread / max(-rd.y, 0.05);
+          vec3 fl = mix(uCl * (1.0 - 0.72 * sh), uCl * 0.62, smoothstep(-w, w, m)); fl = mix(fl, uWd, smoothstep(-w, w, m - uT.z)); fl = mix(fl, vec3(0.020, 0.014, 0.011), smoothstep(-w, w, m - uT.w));
+          float kf = smoothstep(-0.005, -0.07, rd.y);
+          radiance = mix(mix(radiance, fl * envMapIntensity, kf), hc * envMapIntensity, cov);
+          #ifdef USE_CLEARCOAT
+          clearcoatRadiance = mix(mix(clearcoatRadiance, fl * envMapIntensity, kf), hc * envMapIntensity, cov);
+          #endif
+        }
+      }
+`;
+    // Vết lơ: đốm phấn lem ~2 mm, viền rách, nhạt; khác hẳn chấm đỏ tròn in trên bi
+    const MK_PARS = '\nuniform vec4 uMk[3]; uniform vec3 uMc;\nfloat mkH(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }\nfloat mkN(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(mkH(i), mkH(i + vec3(1,0,0)), f.x), mix(mkH(i + vec3(0,1,0)), mkH(i + vec3(1,1,0)), f.x), f.y), mix(mix(mkH(i + vec3(0,0,1)), mkH(i + vec3(1,0,1)), f.x), mix(mkH(i + vec3(0,1,1)), mkH(i + vec3(1,1,1)), f.x), f.y), f.z); }\n';
+    const MK = '\n{ vec3 q = normalize(vOb); for (int i = 0; i < 3; i++) if (uMk[i].w > 0.01) { float d = length(q - uMk[i].xyz); if (d < 0.16) { float n = mkN(q * 38.0), n2 = mkN(q * 130.0); diffuseColor.rgb = mix(diffuseColor.rgb, uMc, uMk[i].w * (1.0 - smoothstep(0.035, 0.105, d + 0.07 * (n - 0.5))) * (0.45 + 0.55 * n2)); } } }\n';
+    function ballShader(m, id) {
+      const rt = qName === 'high', mk = id === 0;
+      m.onBeforeCompile = sh => {
+        Object.assign(sh.uniforms, BU); let f = sh.fragmentShader;
+        f = f.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n{ vec3 wN = inverseTransformDirection(normal, viewMatrix); ' + (rt ? 'reflectedLight.indirectDiffuse *= 1.0 - min(0.6, bOcc); reflectedLight.indirectDiffuse += diffuseColor.rgb * bGlow * 0.10; ' : '') + BALL_AO + ' }');
+        if (rt) f = f.replace('#include <common>', '#include <common>' + RT_PARS).replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>' + RT);
+        if (mk) { f = f.replace('#include <common>', '#include <common>\nvarying vec3 vOb;' + MK_PARS).replace('#include <map_fragment>', '#include <map_fragment>' + MK); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOb;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOb = normal;'); }
+        sh.fragmentShader = f;
+      };
+      m.customProgramCacheKey = () => 'ball' + Q.phys + rt + mk; return m;
+    }
+    // Vết lơ: ghi theo toạ độ gắn với bi nên xoay cùng bi; mòn dần theo quãng lăn và thời gian
+    const marks = BU.uMk.value, mkP = new THREE.Vector3(), mkQ = new THREE.Quaternion(), mk = { q: new THREE.Quaternion(), ok: false, n: 0, x: 0, z: 0 };
+    function clearMarks() { for (const m of marks) m.w = 0; }
+    function addMark(n) { mkP.set(n[0], n[1], n[2]).applyQuaternion(mkQ.copy(mk.q).invert()).normalize(); const m = marks[mk.n++ % 3]; m.set(mkP.x, mkP.y, mkP.z, 0.62); }
+    function wearMarks(dt) { const p = balls[0].mesh.position, d = Math.min(0.2, Math.hypot(p.x - mk.x, p.z - mk.z)), k = Math.exp(-dt / 25 - d / 5); mk.x = p.x; mk.z = p.z; for (const m of marks) if (m.w) { m.w *= k; if (m.w < 0.02) m.w = 0; } }
+
+    // Bóng dưới bi, gộp mọi bi vào một lệnh vẽ: mỗi bi 1 quầng tối chỗ chạm nỉ (loại 0) + 2 vệt mờ đổ xa khỏi hai chụp đèn ngoài (loại 1)
+    const shA = new THREE.InstancedBufferAttribute(new Float32Array(48 * 4), 4), shB = new THREE.InstancedBufferAttribute(new Float32Array(48 * 4), 4); shA.setUsage(THREE.DynamicDrawUsage); shB.setUsage(THREE.DynamicDrawUsage);
+    const shGeo = new THREE.InstancedBufferGeometry(); shGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, -1, 0, 1, 1, 0, 1, 1, 0, -1], 3)); shGeo.setIndex([0, 1, 2, 0, 2, 3]); shGeo.setAttribute('iA', shA); shGeo.setAttribute('iB', shB); shGeo.instanceCount = 0;
+    const shMesh = new THREE.Mesh(shGeo, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3,
+      vertexShader: 'attribute vec4 iA, iB; varying vec4 vP; void main(){ vec2 q = position.xz * iA.zw; vP = vec4(position.xz, iB.zw); gl_Position = projectionMatrix * modelViewMatrix * vec4(iA.x + q.x * iB.x - q.y * iB.y, 0.0006, iA.y + q.x * iB.y + q.y * iB.x, 1.0); }',
+      fragmentShader: 'varying vec4 vP; void main(){ float r = length(vP.xy), a; if (vP.w < 0.5) a = clamp(0.95 * exp(-r * r / 0.09) + 0.55 * exp(-r * r / 0.3136), 0.0, 1.0) * smoothstep(1.0, 0.8, r); else { a = 1.0 - smoothstep(0.30, 1.0, r); a *= a * (3.0 - 2.0 * a); } gl_FragColor = vec4(0.0, 0.0, 0.0, a * vP.z); }' }));
+    shMesh.frustumCulled = false; shMesh.renderOrder = 3; scene.add(shMesh);
+    function drawShadows() {
+      let n = 0; const A = shA.array, Bf = shB.array, put = (x, z, l, w, c, s, a, k) => { const i = n++ * 4; A[i] = x; A[i + 1] = z; A[i + 2] = l; A[i + 3] = w; Bf[i] = c; Bf[i + 1] = s; Bf[i + 2] = a; Bf[i + 3] = k; };
+      for (let i = 0; i < 16; i++) {
+        const b = balls[i].blob; if (!b.visible) continue; put(b.x, b.z, b.s / 2, b.s / 2, 1, 0, b.op, 0); const p = balls[i].mesh.position, h = LAMP_Y - p.y;
+        for (const lx of [lampX[0], lampX[2]]) { const dx = p.x - lx, dz = p.z, d = Math.hypot(dx, dz) || 1e-6, t = d / h, ca = 1 / Math.sqrt(1 + t * t), a = 0.42 * ca * ca * ca * b.op; if (a > 0.015) put(p.x + dx / h * p.y, p.z + dz / h * p.y, T.R * 1.5 / ca, T.R * 1.5, dx / d, dz / d, a, 1); }
+      }
+      shGeo.instanceCount = n; shMesh.visible = n > 0; if (n) shA.needsUpdate = shB.needsUpdate = true;
+    }
     function buildBalls() {
-      disposeTree(ballsG); while (ballsG.children.length) ballsG.remove(ballsG.children[0]); scene.add(ballsG);
-      ballGeo = new THREE.SphereGeometry(T.R, Q.seg, Q.seg * 2 / 3 | 0); blobGeo = new THREE.PlaneGeometry(1, 1); blobGeo.rotateX(-PI / 2);
-      blobTex = tex(pixels(128, 128, (x, y, o) => { const r = Math.hypot(x - 63.5, y - 63.5) / 63.5; o[0] = o[1] = o[2] = 0; o[3] = 255 * clamp(0.95 * Math.exp(-Math.pow(r / 0.30, 2)) + 0.55 * Math.exp(-Math.pow(r / 0.56, 2)), 0, 1) * smooth(1, 0.8, r); }), false);
+      disposeTree(ballsG); while (ballsG.children.length) ballsG.remove(ballsG.children[0]); scene.add(ballsG); setBounce();
+      ballGeo = new THREE.SphereGeometry(T.R, Q.seg, Q.seg * 2 / 3 | 0);
       for (let id = 0; id < 16; id++) {
-        const m = inject(gloss({ map: tex(ballCanvas(id, Q.ball), true), roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.02, envMap: envT.texture, envMapIntensity: 0.95, shadowSide: THREE.FrontSide }), BALL_AO, 'ball' + Q.phys);
+        const m = ballShader(gloss({ map: tex(ballCanvas(id, Q.ball), true), roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.02, envMap: envT.texture, envMapIntensity: 0.95, shadowSide: THREE.FrontSide }), id);
         const o = mesh(ballGeo, m, ballsG, { cast: true, recv: true }); o.visible = false;
-        const s = mesh(blobGeo, new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), ballsG); s.visible = false; s.renderOrder = 3; s.position.y = 0.0006;
-        balls[id] = { id, mesh: o, blob: s, live: false };
+        balls[id] = { id, mesh: o, blob: { visible: false, op: 0, x: 0, z: 0, s: 0 }, live: false };
       }
     }
     function placeBlob(e, x, y, z) {
-      const h = y - T.R; let op = 0.9 * Math.exp(-Math.max(0, h) / 0.05); if (h < -0.004) op = 0;
+      const h = y - T.R, b = e.blob; let op = 0.9 * Math.exp(-Math.max(0, h) / 0.05); if (h < -0.004) op = 0;
       for (const p of T.pockets) op *= smooth(p.r * 0.9, p.r * 1.25, Math.hypot(x - p.x, z - p.z));
       if (Math.abs(x) > T.a + 0.03 || Math.abs(z) > T.b + 0.03) op = 0;
-      e.blob.visible = op > 0.02; e.blob.material.opacity = op; const s = T.R * (Q.shadow ? 2.9 : 3.4) * (1 + Math.max(0, h) * 5);
-      e.blob.scale.set(s, 1, s); const k = Q.shadow ? 0.02 : 0.1; e.blob.position.set(x + x * k * T.R * 6, 0.0006, z + z * k * T.R * 6);
+      const k = Q.shadow ? 0.02 : 0.1; b.visible = op > 0.02; b.op = op; b.s = T.R * (Q.shadow ? 2.9 : 3.4) * (1 + Math.max(0, h) * 5); b.x = x + x * k * T.R * 6; b.z = z + z * k * T.R * 6;
     }
     // Bi đã rơi: nằm lại trong túi. Mô phỏng nhỏ chỉ để nhìn: trọng lực, đáy cong, thành túi, bi chèn nhau.
     let bagSeq = 0; const qd = new THREE.Quaternion(), ax = new THREE.Vector3();
@@ -551,6 +641,7 @@
       for (let i = 0; i < 16; i++) { const e = balls[i], g = e.bag; if (!g || g.t > 2.2) continue; const l = Math.hypot(g.v[0], g.v[2]); if (l > 0.01) { ax.set(g.v[2] / l, 0, -g.v[0] / l); e.mesh.quaternion.premultiply(qd.setFromAxisAngle(ax, l * h / R)); } }
       return true;
     }
+    function pushBalls() { for (let i = 0; i < 16; i++) { const e = balls[i], o = e.mesh, b = BU.uB.value[i]; b.set(o.position.x, o.position.y, o.position.z, o.visible && !e.bag && o.position.y > 0 ? (i > 8 ? 2 : 1) : 0); if (i > 8) BU.uAx.value[i].set(0, 1, 0).applyQuaternion(o.quaternion); } BU.uPx.value = 2 * Math.tan(cam3.fov * PI / 360) / (H * ratio); }
     let bagAcc = 0;
     function stepBags(dt) { bagAcc = Math.min(0.06, bagAcc + dt); let m = false; while (bagAcc > 1 / 240) { bagAcc -= 1 / 240; if (bagStep(1 / 240)) m = true; else { bagAcc = 0; break; } } if (m) renderer.shadowMap.needsUpdate = true; }
     function syncBalls(world) {
@@ -558,7 +649,7 @@
       for (const b of world.balls) {
         const e = balls[b.id]; if (!e) continue; seen[b.id] = 1; const o = e.mesh;
         if (b.state === 'pocketed') {
-          e.live = false; e.blob.visible = false; if (b.id === 0 && handUsed) continue;
+          e.live = false; e.blob.visible = false; if (b.id === 0) { clearMarks(); if (handUsed) continue; }
           if (e.bag && e.bag.p === T.pockets[b.pocket]) continue; moved = true; const was = o.visible && !e.bag && o.position.y < 0; e.bag = null; o.visible = false; enterBag(e, b.pocket, !was); continue;
         }
         e.bag = null; const vis = b.state !== 'off' && b.pos.y > -0.5;
@@ -575,8 +666,9 @@
     const cueG = new THREE.Group(); scene.add(cueG); let cueB = null; const CUE_L = 1.47, TIP_R = 0.0105, TIP_W = 0.006375;
     const PROF = [[0, 0.006375], [0.03, 0.00645], [0.30, 0.0069], [0.50, 0.0083], [0.735, 0.0106], [1.05, 0.0126], [1.36, 0.0141], [1.455, 0.0146]];
     const cueR = t => { for (let i = 1; i < PROF.length; i++) if (t <= PROF[i][0]) { const a = PROF[i - 1], b = PROF[i]; return lerp(a[1], b[1], clamp((t - a[0]) / (b[0] - a[0]), 0, 1)); } return 0.0146; };
+    function stepChalk(dt) { for (const c of chalks) { if (c.a === c.to) continue; c.a += (c.to - c.a) * damp(16, dt); if (Math.abs(c.a - c.to) < 0.01) c.a = c.to; const t = c.a < 1; if (c.m.transparent !== t) { c.m.transparent = t; c.m.needsUpdate = true; } c.m.opacity = c.a; c.g.visible = c.a > 0.01; const k = c.g.children[0], w = c.a > 0.5; if (k.castShadow !== w) { k.castShadow = w; renderer.shadowMap.needsUpdate = true; } } }
     function setCue(look) {
-      look = Object.assign({}, DEF_LOOK, look || {}); disposeTree(cueB); cueB = new THREE.Group(); cueG.add(cueB);
+      look = Object.assign({}, DEF_LOOK, look || {}); { const c = new THREE.Color(look.tip).lerp(new THREE.Color('#5a7f9c'), 0.35); BU.uMc.value.set(c.r, c.g, c.b).multiplyScalar(0.62); } disposeTree(cueB); cueB = new THREE.Group(); cueG.add(cueB);
       const seg = qName === 'low' ? 20 : 36, yo = TIP_R; // y của đỉnh đầu cơ
       const part = (t0, t1, mat, grow, n) => { const p = []; n = n || 6; for (let i = n; i >= 0; i--) { const t = lerp(t0, t1, i / n); p.push([cueR(t) + (grow || 0), yo - t]); } if (grow) { p.unshift([cueR(t1), yo - t1]); p.push([cueR(t0), yo - t0]); } return mesh(lathe(p, seg), mat, cueB, { cast: true, recv: true }); };
       const lac = o => gloss(Object.assign({ roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 0.9 }, o));
@@ -602,18 +694,21 @@
       for (let i = 0; i < 16; i++) { const k = balls[i]; if (!i || !k || !k.live) continue; const p = k.mesh.position, qx = p.x - sx, qz = p.z - sz, u = qx * dx + qz * dz; if (u < R || u > CUE_L) continue; const s = Math.abs(qx * rx + qz * rz), rr = R + cueR(u) + 0.0015; if (s < rr) e = Math.max(e, Math.atan2(p.y + Math.sqrt(rr * rr - s * s) - y0, Math.max(0.03, u - R * 0.3))); }
       return clamp(e, 0, 1.4);
     }
-    const V = () => new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), cueState = { visible: false, elev: 0 };
+    const V = () => new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), cueState = { visible: false, elev: 0, hit: false };
     let lastCueKey = '';
     function updateCue(o) {
-      cueG.visible = cueState.visible = !!(o && o.visible); if (!cueG.visible) { if (lastCueKey) { lastCueKey = ''; renderer.shadowMap.needsUpdate = true; } return; }
+      cueG.visible = cueState.visible = !!(o && o.visible); if (!cueG.visible) { cueState.hit = false; for (const c of chalks) c.to = 1; if (lastCueKey) { lastCueKey = ''; renderer.shadowMap.needsUpdate = true; } return; }
       const a = o.a || 0, b = o.b || 0, R = T.R, pull = o.pull || 0, elev = Math.max(o.elev || 0, pull > -0.001 || !cueState.lock ? clearElev(o.x, o.y == null ? R : o.y, o.z, o.dir, a, b) : 0, pull < 0 ? cueState.elev : 0);
       cueState.elev = elev; cueState.lock = pull < 0;
       const ce = Math.cos(elev), se = Math.sin(elev), cd = Math.cos(o.dir), sd = Math.sin(o.dir);
       const d = [cd * ce, -se, sd * ce], r = [-sd, 0, cd], u = [r[1] * d[2] - r[2] * d[1], r[2] * d[0] - r[0] * d[2], r[0] * d[1] - r[1] * d[0]], c = Math.sqrt(Math.max(0, 1 - a * a - b * b));
       const n = [0, 1, 2].map(i => a * r[i] + b * u[i] - c * d[i]), C = [o.x, o.y == null ? R : o.y, o.z]; // n: từ tâm bi tới điểm chạm
       const p = n.map((v, i) => C[i] + v * (R + TIP_R)); // tâm vòm đầu cơ
+      // đầu cơ vừa đi qua điểm chạm: để lại vết lơ. Hướng bi lấy ở khung trước cú đánh
+      const cb = balls[0].mesh; if (pull >= 0) { cueState.hit = true; mk.ok = Math.abs(cb.position.x - o.x) + Math.abs(cb.position.z - o.z) < 0.002; mk.q.copy(cb.quaternion); } else if (cueState.hit) { cueState.hit = false; if (mk.ok) addMark(n); }
       let sl = -pull; if (sl > 0 && se > 0.02) sl = Math.min(sl, Math.max(0, (p[1] - TIP_R - 0.0005) / se));
       cueG.position.set(p[0] + d[0] * sl, p[1] + d[1] * sl, p[2] + d[2] * sl); cueG.quaternion.setFromUnitVectors(UP, V().set(d[0], d[1], d[2]));
+      for (const c of chalks) { const g = c.g.position, x = g.x - cueG.position.x, y = g.y + 0.011 - cueG.position.y, z = g.z - cueG.position.z, t = clamp(-(x * d[0] + y * d[1] + z * d[2]), 0, CUE_L); c.to = smooth(0.003, 0.020, Math.hypot(x + d[0] * t, y + d[1] * t, z + d[2] * t) - cueR(t) - 0.0155); } // cán cơ sắp chạm cục lơ: cho cục lơ mờ đi
       const k = [cueG.position.x, cueG.position.y, cueG.position.z, o.dir, elev].map(v => v.toFixed(4)).join(); if (k !== lastCueKey) { lastCueKey = k; renderer.shadowMap.needsUpdate = true; }
     }
 
@@ -750,23 +845,28 @@
     let ratio = 1, last = 0; const stats = { fps: 0, ms: 0, calls: 0, triangles: 0, ratio: 1, scale: 1, level: 0, quality: qName }, adaptive = opts.adaptive !== false;
     // Tự thích nghi: nấc 0 đủ nét; 1 giảm bóng đổ; 2 nét x0,87; 3 nét x0,75 (sàn). Chậm 3 s thì hạ một nấc, nhanh 10 s thì thử nâng một nấc;
     // nâng xong lại chậm thì khoá không nâng tới nấc đó nữa. Hạ hai nấc mà không nhanh hơn (máy bị khoá 30 fps, nghẽn CPU) thì trả nét lại và thôi hạ.
-    const LV = [1, 1, 0.87, 0.75], ad = { slow: 0, fast: 0, since: 1e9, up: false, best: 0, before: 0, dud: 0, stop: false };
+    const LV = [1, 1, 0.87, 0.75], ad = { slow: 0, fast: 0, since: 1e9, up: false, best: 0, before: 0, dud: 0, stop: false, hang: 0 };
     function setLevel(n) { stats.level = n; const sc = LV[n]; if (Q.shadow) { const z = n ? Q.shadow / 2 : Q.shadow; if (key.shadow.mapSize.x !== z) { key.shadow.mapSize.set(z, z); if (key.shadow.map) { key.shadow.map.dispose(); key.shadow.map = null; } renderer.shadowMap.needsUpdate = true; } } if (sc !== stats.scale) { stats.scale = sc; resize(); } }
-    function resetLevel() { Object.assign(ad, { slow: 0, fast: 0, since: 1e9, up: false, best: 0, before: 0, dud: 0, stop: false }); stats.ms = 0; stats.level = 0; stats.scale = 1; }
+    function resetLevel() { Object.assign(ad, { slow: 0, fast: 0, since: 1e9, up: false, best: 0, before: 0, dud: 0, stop: false, hang: 0 }); stats.ms = 0; stats.level = 0; stats.scale = 1; }
     function adapt(dt) {
-      if (dt >= 250) { ad.slow = ad.fast = 0; return; } stats.ms = lerp(stats.ms || dt, dt, 0.05); stats.fps = 1000 / stats.ms; if (!adaptive) return;
+      // khung lẻ rất dài (vừa hiện lại tab, máy khựng) thì bỏ qua; 3 khung liền trở lên là máy chậm thật
+      if (dt < 250) ad.hang = 0; else if (++ad.hang < 3) { ad.fast = 0; return; }
+      const real = Math.min(dt, 2000); dt = Math.min(dt, 250); stats.ms = lerp(stats.ms || real, real, dt < 100 ? 0.05 : 0.3); stats.fps = 1000 / stats.ms; if (!adaptive) return;
       ad.since += dt; ad.slow = stats.ms > 24 ? ad.slow + dt : 0; ad.fast = stats.ms < 18.5 ? ad.fast + dt : 0; const n = stats.level, st = i => !Q.shadow && i === 1; // máy thấp không có bóng: bỏ nấc 1
-      if (ad.slow > 3000 && !ad.stop) {
+      if (ad.slow > 3000 && !ad.stop && n < 3) { // đã ở sàn thì giữ nguyên, không tính là hạ vô ích
         ad.slow = 0; if (ad.up && ad.since < 15000) ad.best = n + 1; ad.up = false;
         if (ad.before && stats.ms > ad.before * 0.93) ad.dud++; else ad.dud = 0; ad.before = stats.ms;
-        if (ad.dud >= 2) { ad.stop = true; setLevel(Math.max(0, n - 2)); } else if (n < 3) { setLevel(st(n + 1) ? n + 2 : n + 1); ad.since = 0; }
+        if (ad.dud >= 2) { ad.stop = true; setLevel(Math.max(0, n - 2)); } else { setLevel(st(n + 1) ? n + 2 : n + 1); ad.since = 0; }
       } else if (ad.fast > 10000 && n > ad.best) { ad.fast = 0; ad.before = 0; ad.dud = 0; setLevel(Math.max(ad.best, st(n - 1) ? n - 2 : n - 1)); ad.up = true; ad.since = 0; }
     }
+    // Chỉ đọc kích thước khung vẽ khi trình duyệt báo nó đổi: đọc clientWidth mỗi khung ép tính lại bố cục
+    let sizeDirty = true; const sizeRO = globalThis.ResizeObserver ? new ResizeObserver(() => { sizeDirty = true; }) : null; if (sizeRO) sizeRO.observe(canvas);
     function resize() { const w = Math.max(1, canvas.clientWidth || canvas.width), h = Math.max(1, canvas.clientHeight || canvas.height); W = w; H = h; ratio = Math.min(globalThis.devicePixelRatio || 1, Q.ratio) * stats.scale; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); cam3.aspect = w / h; cam3.updateProjectionMatrix(); stats.ratio = ratio; }
     function render() {
       const now = performance.now(), dt = last ? now - last : 16; last = now; adapt(dt); stepBags(dt / 1000);
-      time = now / 1000; if (canvas.clientWidth && (canvas.clientWidth !== W || canvas.clientHeight !== H)) resize();
+      time = now / 1000; if (!sizeRO || sizeDirty) { sizeDirty = false; if (canvas.clientWidth && (canvas.clientWidth !== W || canvas.clientHeight !== H)) resize(); }
       if (handUsed && !balls[0].live) balls[0].mesh.visible = true;
+      drawShadows(); stepChalk(dt / 1000); wearMarks(Math.min(dt, 100) / 1000); if (qName === 'high') pushBalls();
       const vh = H; for (const k in ribs) ribs[k].u.uVH.value = vh; for (const r of [ghostRing, tgtRing, hand.ring]) r.u.uVH.value = vh;
       if (trailLife && trail.length) { let n = 0; while (n < trail.length && time - trail[n].t > trailLife) n++; if (n) { trail.splice(0, n === trail.length ? n - 1 : n); trailDirty = true; } ribs.trail.u.uNow.value = time; }
       if (trailDirty) { ribs.trail.set(trail); trailDirty = false; }
@@ -776,13 +876,13 @@
     }
     function setTheme(t) {
       const n = Object.assign({}, theme); if (t && t.cloth) n.cloth = t.cloth; if (t && t.wood) n.wood = t.wood; const wood = n.wood !== theme.wood; theme = n;
-      M.cloth.color.set(n.cloth); M.cush.color.set(n.cloth); M.lip.color.set(n.cloth); setTableEnv(); if (M.cloth.sheenColor) M.cloth.sheenColor.set(n.cloth).lerp(new THREE.Color('#fff'), 0.35);
+      M.cloth.color.set(n.cloth); M.cush.color.set(n.cloth); M.lip.color.set(n.cloth); setTableEnv(); setBounce(); if (M.cloth.sheenColor) M.cloth.sheenColor.set(n.cloth).lerp(new THREE.Color('#fff'), 0.35);
       if (wood) { const o = M.woodTex; M.woodTex = tex(woodCanvas(n.wood, Q.tex, Q.tex, 1), true, [1 / 1.1, 1 / 0.42], THREE.MirroredRepeatWrapping); M.wood.map = M.body.map = M.woodTex; o.dispose(); }
     }
-    function setTable(t, th) { if (t) T = t; if (th) theme = Object.assign({}, theme, th.cloth ? { cloth: th.cloth } : null, th.wood ? { wood: th.wood } : null); for (let i = 0; i < 16; i++) if (balls[i].bag) { balls[i].bag = null; balls[i].mesh.visible = false; } buildTable(); markPocket(null); setTarget(null); if (th && th.cloth) setTableEnv(); }
+    function setTable(t, th) { if (t) T = t; if (th) theme = Object.assign({}, theme, th.cloth ? { cloth: th.cloth } : null, th.wood ? { wood: th.wood } : null); for (let i = 0; i < 16; i++) if (balls[i].bag) { balls[i].bag = null; balls[i].mesh.visible = false; } buildTable(); setBounce(); clearMarks(); markPocket(null); setTarget(null); if (th && th.cloth) setTableEnv(); }
     let look = opts.cue || null;
     function setQuality(q) { if (!QUALITY[q] || q === qName) return; qName = q; Q = QUALITY[q]; stats.quality = q; resetLevel(); applyShadow(); const old = Object.keys(balls).map(i => ({ p: balls[i].mesh.position.clone(), q: balls[i].mesh.quaternion.clone(), v: balls[i].mesh.visible, l: balls[i].live, b: balls[i].bag })); buildRoom(); lampA = -1; buildTable(); buildBalls(); old.forEach((o, i) => { const e = balls[i]; e.mesh.position.copy(o.p); e.mesh.quaternion.copy(o.q); e.mesh.visible = o.v; e.live = o.l; e.bag = o.b; if (o.v && !o.b) placeBlob(e, o.p.x, o.p.y, o.p.z); }); setCue(look); resize(); }
-    function dispose() { disposeTree(roomG); disposeTree(tableG); disposeTree(ballsG); disposeTree(cueG); disposeTree(fx); env.dispose(); envT.dispose(); if (key.shadow.map) key.shadow.map.dispose(); renderer.dispose(); }
+    function dispose() { if (sizeRO) sizeRO.disconnect(); shGeo.dispose(); shMesh.material.dispose(); disposeTree(roomG); disposeTree(tableG); disposeTree(ballsG); disposeTree(cueG); disposeTree(fx); env.dispose(); envT.dispose(); if (key.shadow.map) key.shadow.map.dispose(); renderer.dispose(); }
 
     applyShadow(); buildRoom(); buildTable(); buildBalls(); setCue(look); cueG.visible = false; resize(); cam.update(0.016, {}); cam.snap();
     return {

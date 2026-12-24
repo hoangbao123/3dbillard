@@ -71,31 +71,31 @@
   // ---- Giải đấu ---- prizes[i] = tiền thưởng khi thắng vòng i (cộng dồn qua các vòng)
   const f = (level, ...names) => names.map(name => ({ name, level }));
   const TOURNAMENTS = [
-    { id: 'hem8', name: 'Cúp Quán Hẻm Số Tám', tier: 'Quán xá', game: '8', raceTo: 2, size: 8, tableSize: '7ft', pocket: 'easy', cloth: 'slow', entry: 50, prizes: [60, 120, 300], xp: 150, reqLevel: 1,
+    { id: 'hem8', name: 'Cúp Quán Hẻm Số Tám', won: 'đoạt Cúp Quán Hẻm Số Tám', tier: 'Quán xá', game: '8', raceTo: 2, size: 8, tableSize: '7ft', pocket: 'easy', cloth: 'slow', entry: 50, prizes: [60, 120, 300], xp: 150, reqLevel: 1,
       field: f('tap', 'Tí Lơ Xanh', 'Cu Bin Xóm Trọ', 'Chú Sáu Cà Phê', 'Hải Còi', 'Lành Bán Nước').concat(f('quan', 'Dũng Xe Ôm', 'Phát Sửa Khoá')),
       desc: 'Bàn nhỏ, nỉ cũ, lỗ rộng. Ai cũng vào được, nhất chầu cà phê và bao tiền.' },
-    { id: 'bendo', name: 'Giải Phong Trào Phường Bến Đò', tier: 'Quán xá', game: '9', raceTo: 3, size: 8, tableSize: '8ft', pocket: 'easy', cloth: 'medium', entry: 100, prizes: [120, 240, 600], xp: 250, reqLevel: 2,
+    { id: 'bendo', name: 'Giải Phong Trào Phường Bến Đò', won: 'vô địch Giải Phong Trào Phường Bến Đò', tier: 'Quán xá', game: '9', raceTo: 3, size: 8, tableSize: '8ft', pocket: 'easy', cloth: 'medium', entry: 100, prizes: [120, 240, 600], xp: 250, reqLevel: 2,
       field: f('tap', 'Tư Lưới', 'Khoai Bến Cát').concat(f('quan', 'Bảy Đò Ngang', 'Quyền Tóc Xoăn', 'Lụa Chợ Chiều', 'Mẫn Tiệm Net'), f('kha', 'Út Chèo Nhanh')),
       desc: 'Chín bi nhanh gọn, nhớ luôn chạm bi nhỏ nhất trước.' },
-    { id: 'dongvan', name: 'Cúp Mở Rộng Tỉnh Đồng Vân', tier: 'Tỉnh', game: '8', raceTo: 3, size: 16, tableSize: '9ft', pocket: 'standard', cloth: 'medium', entry: 200, prizes: [200, 350, 600, 1400], xp: 450, reqLevel: 4,
+    { id: 'dongvan', name: 'Cúp Mở Rộng Tỉnh Đồng Vân', won: 'đoạt Cúp Mở Rộng Tỉnh Đồng Vân', tier: 'Tỉnh', game: '8', raceTo: 3, size: 16, tableSize: '9ft', pocket: 'standard', cloth: 'medium', entry: 200, prizes: [200, 350, 600, 1400], xp: 450, reqLevel: 4,
       field: f('quan', 'Triệu Bá Lộc', 'Ngạn Thổ Cẩm', 'Kha Lò Rèn', 'Sử Hoài Đăng', 'Mạc Tử Khiêm', 'Vi Thảo Nguyên').concat(f('kha', 'Cầm Đại Ngàn', 'Tống Duy Mây', 'Lục Gia Bách', 'Hà Trầm Phong', 'Quách Tĩnh An'), f('tinh', 'Bế Lam Sơn', 'Ninh Cát Tường', 'Đèo Hải Vân'), f('kha', 'Phùng Chí Bền')),
       desc: 'Lên bàn chín phít tiêu chuẩn. Bắt đầu cần đánh thủ và đi vị trí.' },
-    { id: 'duyenhai', name: 'Giải Các Câu Lạc Bộ Duyên Hải', tier: 'Tỉnh', game: '10', raceTo: 4, size: 8, tableSize: '9ft', pocket: 'standard', cloth: 'medium', entry: 350, prizes: [450, 800, 1800], xp: 600, reqLevel: 6,
+    { id: 'duyenhai', name: 'Giải Các Câu Lạc Bộ Duyên Hải', won: 'vô địch Giải Các Câu Lạc Bộ Duyên Hải', tier: 'Tỉnh', game: '10', raceTo: 4, size: 8, tableSize: '9ft', pocket: 'standard', cloth: 'medium', entry: 350, prizes: [450, 800, 1800], xp: 600, reqLevel: 6,
       field: f('kha', 'Âu Dương Sóng', 'Lưu Hải Triều', 'Thạch Muối', 'Cát Vĩnh Hằng').concat(f('tinh', 'Đinh Neo', 'Thiều Buồm Trắng', 'Tạ Hải Đăng Khơi')),
       desc: 'Mười bi gọi lỗ: ăn may không được tính.' },
-    { id: 'senvang', name: 'Giải Quốc Gia 9 Bi Cúp Sen Vàng', tier: 'Quốc gia', game: '9', raceTo: 5, size: 16, tableSize: '9ft', pocket: 'standard', cloth: 'fast', entry: 600, prizes: [600, 1000, 1800, 4000], xp: 1000, reqLevel: 8,
+    { id: 'senvang', name: 'Giải Quốc Gia 9 Bi Cúp Sen Vàng', won: 'đoạt Cúp Sen Vàng', tier: 'Quốc gia', game: '9', raceTo: 5, size: 16, tableSize: '9ft', pocket: 'standard', cloth: 'fast', entry: 600, prizes: [600, 1000, 1800, 4000], xp: 1000, reqLevel: 8,
       field: f('kha', 'Bạch Khởi Minh', 'Tiêu Viễn Du', 'Khúc Thanh Tùng Lâm').concat(f('tinh', 'Nghiêm Trí Quả', 'Lã Bất Phàm', 'Doãn Kỳ Lân', 'Trà Giang Tuyết', 'Ứng Hoà Ca', 'Viên Mặc Tử'), f('quocgia', 'Hứa Chấn Vũ', 'Giáp Thiên Ân', 'Ông Ích Nhẫn', 'Đàm Bích Thuỷ Sương'), f('tinh', 'Kiều Lạc Dương', 'Mai Trúc Sinh')),
       desc: 'Nỉ nhanh, đối thủ biết dọn bàn. Phá tốt là một nửa chiến thắng.' },
-    { id: 'trongdong', name: 'Giải Vô Địch Quốc Gia 8 Bi Trống Đồng', tier: 'Quốc gia', game: '8', raceTo: 5, size: 16, tableSize: '9ft', pocket: 'pro', cloth: 'fast', entry: 900, prizes: [900, 1500, 2600, 6000], xp: 1400, reqLevel: 10,
+    { id: 'trongdong', name: 'Giải Vô Địch Quốc Gia 8 Bi Trống Đồng', won: 'vô địch Giải Quốc Gia 8 Bi Trống Đồng', tier: 'Quốc gia', game: '8', raceTo: 5, size: 16, tableSize: '9ft', pocket: 'pro', cloth: 'fast', entry: 900, prizes: [900, 1500, 2600, 6000], xp: 1400, reqLevel: 10,
       field: f('tinh', 'Lộ Đăng Trình', 'Hầu Nghĩa Khí', 'Yên Mộc Lan', 'Ca Vĩnh Thuỵ', 'Chử Đồng Vọng', 'Văn Bỉnh Chúc').concat(f('quocgia', 'Tôn Thất Lữ Hành', 'Hứa Chấn Vũ', 'Thân Phục Hưng', 'Sầm Quang Diệu', 'Giáp Thiên Ân', 'Nhữ Đình Khoáng', 'Lại Thần Tốc'), f('pro', 'Vương Bất Bại', 'Đoàn Tuyệt Kỹ')),
       desc: 'Lỗ siết như thi đấu chuyên nghiệp, sai nửa phân là rung ra.' },
-    { id: 'rongxanh', name: 'Đông Nam Á Mở Rộng Cúp Rồng Xanh', tier: 'Quốc tế', game: '10', raceTo: 5, size: 16, tableSize: '9ft', pocket: 'pro', cloth: 'fast', entry: 1500, prizes: [1500, 2600, 4500, 10000], xp: 2000, reqLevel: 12,
+    { id: 'rongxanh', name: 'Đông Nam Á Mở Rộng Cúp Rồng Xanh', won: 'đoạt Cúp Rồng Xanh', tier: 'Quốc tế', game: '10', raceTo: 5, size: 16, tableSize: '9ft', pocket: 'pro', cloth: 'fast', entry: 1500, prizes: [1500, 2600, 4500, 10000], xp: 2000, reqLevel: 12,
       field: f('quocgia', 'Somrak Thunwela', 'Budiarno Lasmaya', 'Reynoso Dalangin', 'Khamvong Siphala', 'Hứa Chấn Vũ', 'Azlanir Hasbudi', 'Kyaw Zinmarat').concat(f('pro', 'Vương Bất Bại', 'Marivelo Tagumpay', 'Niran Phetchalad', 'Wirayudho Kencar', 'Đoàn Tuyệt Kỹ', 'Datu Salonggar', 'Chanvireak Pholsen'), f('vodich', 'Isagani Montalverde')),
       desc: 'Mười bi, bàn siết, đối thủ khắp khu vực.' },
-    { id: 'phuongdong', name: 'Giải Quốc Tế Ngôi Sao Phương Đông', tier: 'Quốc tế', game: '9', raceTo: 7, size: 16, tableSize: '9ft', pocket: 'pro', cloth: 'fast', entry: 2200, prizes: [2200, 3800, 6500, 15000], xp: 2800, reqLevel: 14,
+    { id: 'phuongdong', name: 'Giải Quốc Tế Ngôi Sao Phương Đông', won: 'vô địch Giải Quốc Tế Ngôi Sao Phương Đông', tier: 'Quốc tế', game: '9', raceTo: 7, size: 16, tableSize: '9ft', pocket: 'pro', cloth: 'fast', entry: 2200, prizes: [2200, 3800, 6500, 15000], xp: 2800, reqLevel: 14,
       field: f('quocgia', 'Tadanori Kuzehira', 'Lars Vintergaard', 'Oleksan Brevchuk').concat(f('pro', 'Hae-song Mureon', 'Matteo Falcorossi', 'Jurgen Steinwalder', 'Qin Baoluo', 'Dariusz Wolnicki', 'Callum Harrowgate', 'Niran Phetchalad', 'Esteban Roquefuerte', 'Vương Bất Bại'), f('vodich', 'Isagani Montalverde', 'Shen Muyang', 'Tyrell Oakhaven')),
       desc: 'Chạm bảy ván, khán giả quốc tế. Một lỗi nhỏ có thể mất cả lượt cơ dài.' },
-    { id: 'thienha', name: 'Vô Địch Thế Giới Cúp Thiên Hà', tier: 'Quốc tế', game: '10', raceTo: 7, size: 16, tableSize: '9ft', pocket: 'pro', cloth: 'fast', entry: 3500, prizes: [3500, 6000, 11000, 30000], xp: 5000, reqLevel: 17,
+    { id: 'thienha', name: 'Vô Địch Thế Giới Cúp Thiên Hà', won: 'đoạt Cúp Thiên Hà', tier: 'Quốc tế', game: '10', raceTo: 7, size: 16, tableSize: '9ft', pocket: 'pro', cloth: 'fast', entry: 3500, prizes: [3500, 6000, 11000, 30000], xp: 5000, reqLevel: 17,
       field: f('pro', 'Matteo Falcorossi', 'Hae-song Mureon', 'Marivelo Tagumpay', 'Jurgen Steinwalder', 'Qin Baoluo', 'Callum Harrowgate', 'Dariusz Wolnicki', 'Vương Bất Bại').concat(f('vodich', 'Isagani Montalverde', 'Shen Muyang', 'Tyrell Oakhaven', 'Bjarne Solvheim', 'Akihito Tsurumaki', 'Luca Montefiero', 'Konstantin Vyrubov')),
       desc: 'Đỉnh cao nhất. Vô địch ở đây là thành huyền thoại.' }
   ];
@@ -271,8 +271,8 @@
     ach('runout', 'Dọn bàn', 'Dọn sạch bàn trong một lượt cơ', 150, p => p.stats.runOuts >= 1),
     ach('bnr', 'Phá là xong', 'Phá bi rồi dọn luôn, đối thủ chưa kịp đứng dậy', 250, p => p.stats.breakAndRuns >= 1),
     ach('golden', 'Phá vàng', 'Ăn bi 9 ngay cú phá', 200, p => p.stats.goldens >= 1),
-    ach('bank10', 'Thợ băng', 'Ăn 10 cú bank', 150, p => p.stats.banks >= 10),
-    ach('kick3', 'Đường vòng', 'Ăn 3 cú kick chạm băng trước', 120, p => p.stats.kicks >= 3),
+    ach('bank10', 'Thợ băng', 'Ăn 10 cú đánh bi qua băng (bank)', 150, p => p.stats.banks >= 10),
+    ach('kick3', 'Đường vòng', 'Ăn 3 cú chạm băng trước (kick)', 120, p => p.stats.kicks >= 3),
     ach('combo5', 'Bi đẩy bi', 'Ăn 5 cú combo', 100, p => p.stats.combos >= 5),
     ach('jump1', 'Bi biết bay', 'Nhảy qua bi cản và ăn bi', 120, p => p.stats.jumps >= 1),
     ach('cut20', 'Dao lam', 'Ăn 20 cú cắt mỏng', 150, p => p.stats.cuts >= 20),
@@ -398,7 +398,7 @@
     const s = p.stats, pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '–';
     return [['Trận thắng', s.matchesWon + '/' + s.matches + ' (' + pct(s.matchesWon, s.matches) + ')'], ['Ván thắng', s.racksWon + '/' + s.racks], ['Tỉ lệ ăn bi', pct(s.pots, s.attempts)],
       ['Phá có bi', pct(s.breakPots, s.breaks)], ['Chuỗi bi dài nhất', s.bestRun], ['Dọn bàn', s.runOuts], ['Phá và dọn bàn', s.breakAndRuns], ['Tổng bi đã ăn', s.balls],
-      ['Bank / kick / combo', s.banks + ' / ' + s.kicks + ' / ' + s.combos], ['Lỗi', s.fouls], ['Chuỗi thắng dài nhất', s.bestStreak], ['Giải vô địch', s.tourWon + '/' + s.tourPlayed],
+      ['Qua băng (bank) / băng trước (kick) / combo', s.banks + ' / ' + s.kicks + ' / ' + s.combos], ['Lỗi', s.fouls], ['Chuỗi thắng dài nhất', s.bestStreak], ['Giải vô địch', s.tourWon + '/' + s.tourPlayed],
       ['Phá mạnh nhất (đầu cơ)', s.maxBreak ? s.maxBreak.toFixed(1).replace('.', ',') + ' m/s' : '–']].map(r => ({ label: r[0], value: String(r[1]) }));
   }
 

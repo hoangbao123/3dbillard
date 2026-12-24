@@ -5,8 +5,10 @@
   let H = {};
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const nf = n => Math.round(n || 0).toLocaleString('vi-VN');
-  const f1 = (n, d) => (n || 0).toLocaleString('vi-VN', { minimumFractionDigits: d == null ? 1 : d, maximumFractionDigits: d == null ? 1 : d });
+  // Bộ định dạng số dùng lại: tạo mới mỗi lần rất chậm trên máy yếu
+  const NF = {}, fmt = d => NF[d] || (NF[d] = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d }));
+  const nf = n => fmt(0).format(Math.round(n || 0));
+  const f1 = (n, d) => fmt(d == null ? 1 : d).format(n || 0);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   UI.esc = esc; UI.nf = nf; UI.f1 = f1;
 
@@ -118,7 +120,7 @@
     panel('Chơi nhanh',
       fld('Luật chơi', seg('q.game', [['8', '8 bi'], ['9', '9 bi'], ['10', '10 bi']], q.game), esc(B.Rules.GAMES[q.game].desc || '')) +
       fld('Đối thủ', seg('q.opp', [['ai', 'Máy'], ['human', 'Hai người cùng máy']], q.opp)) +
-      (q.opp === 'ai' ? fld('Trình của máy', seg('q.level', lv, q.level), esc((B.AI.LEVELS.find(l => l.id === q.level) || {}).desc || '')) : fld('Tên người thứ hai', `<input type="text" id="q-name2" maxlength="18" data-k="q.name2" value="${esc(q.name2)}">`, '', 'q-name2')) +
+      (q.opp === 'ai' ? fld('Trình của máy', seg('q.level', lv, q.level), esc((B.AI.LEVELS.find(l => l.id === q.level) || {}).desc || '')) : fld('Tên người thứ nhất', `<input type="text" id="q-name1" maxlength="18" data-k="q.name1" value="${esc(q.name1 || H.myName())}">`, '', 'q-name1') + fld('Tên người thứ hai', `<input type="text" id="q-name2" maxlength="18" data-k="q.name2" value="${esc(q.name2)}">`, '', 'q-name2')) +
       fld('Chạm mấy ván', seg('q.raceTo', [1, 2, 3, 5, 7, 9].map(n => [n, n]), q.raceTo)) +
       fld('Cỡ bàn', seg('q.size', Object.keys(T.SIZES).map(k => [k, k.replace('ft', ' ft')]), q.size)) +
       fld('Miệng lỗ', seg('q.pocket', Object.keys(T.MOUTHS).map(k => [k, T.MOUTHS[k].name]), q.pocket)) +
@@ -278,10 +280,12 @@
   }
   UI.setStroke = m => { stroke = m; $('power').classList.toggle('set', m === 'set'); };
   const txt = (id, s) => { const e = $(id); if (e.textContent !== s) e.textContent = s; };
-  UI.setPower = (plan, drag, spd, slip) => { $('power').classList.toggle('slip', !!slip); if (plan == null) { txt('pwV', '–'); txt('pwN', ''); txt('pwS', ''); $('pwM').style.top = '0%'; $('pwI').style.height = '0%'; $('power').classList.remove('hot'); return; } const p = drag == null ? plan : drag; txt('pwV', Math.round(p * 100) + '%'); $('pwM').style.top = plan * 100 + '%'; $('pwI').style.height = (stroke === 'set' ? plan : drag || 0) * 100 + '%'; $('pwC').setAttribute('transform', `translate(0 ${(drag || 0) * 250})`); $('power').classList.toggle('hot', p > .85); $('pwT').setAttribute('aria-valuenow', Math.round(p * 100)); txt('pwN', zone(p)); txt('pwS', slip ? 'Dễ trượt cơ' : f1(spd * 3.6) + ' km/h'); $('pwT').setAttribute('aria-valuetext', `${Math.round(p * 100)}%, ${zone(p)}, ${$('pwS').textContent}`); };
+  let pwKey = null; // chữ và vị trí không đổi thì không đụng tới DOM
+  UI.setPower = (plan, drag, spd, slip) => { const key = [plan, drag, slip ? 1 : Math.round((spd || 0) * 1000), stroke].join(); if (key === pwKey) return; pwKey = key; $('power').classList.toggle('slip', !!slip); if (plan == null) { txt('pwV', '–'); txt('pwN', ''); txt('pwS', ''); $('pwM').style.top = '0%'; $('pwI').style.height = '0%'; $('power').classList.remove('hot'); return; } const p = drag == null ? plan : drag; txt('pwV', Math.round(p * 100) + '%'); $('pwM').style.top = plan * 100 + '%'; $('pwI').style.height = (stroke === 'set' ? plan : drag || 0) * 100 + '%'; $('pwC').setAttribute('transform', `translate(0 ${(drag || 0) * 250})`); $('power').classList.toggle('hot', p > .85); $('pwT').setAttribute('aria-valuenow', Math.round(p * 100)); txt('pwN', zone(p)); txt('pwS', slip ? 'Dễ trượt cơ' : f1(spd * 3.6) + ' km/h'); $('pwT').setAttribute('aria-valuetext', `${Math.round(p * 100)}%, ${zone(p)}, ${$('pwS').textContent}`); };
   UI.setSpin = (a, b, elev) => { $('spinMini').innerHTML = spinSvg(a, b); $('spinBtn').setAttribute('aria-label', 'Điểm chạm trên bi cái: ' + UI.spinName(a, b, elev)); txt('spinName', UI.spinName(a, b, elev)); txt('spinMean', UI.spinMean(a, b, elev)); const p = $('spinPad'); if (p) { p.innerHTML = spinSvg(a, b, true); txt('spinBig', UI.spinName(a, b, elev)); txt('spinWhy', UI.spinMean(a, b, elev)); } };
-  UI.setElev = (deg, eff) => { const e = $('elev'); if (+e.value !== deg) e.value = deg; txt('elevV', Math.round(eff) + '°'); const f = eff > 4.5 && eff > deg + 1.5; txt('elevL', f ? 'Vướng, tự nâng' : 'Nâng cơ'); $('elevL').title = f ? 'Cán cơ vướng băng hoặc bi phía sau nên phải nâng ' + Math.round(eff) + '°' : ''; };
-  UI.setDir = d => { const v = ((d * 180 / Math.PI) % 360 + 360) % 360; txt('fineV', f1(v, 2) + '°'); $('fine').setAttribute('aria-valuenow', v.toFixed(2)); };
+  let elKey = null, dirKey = null;
+  UI.setElev = (deg, eff) => { const e = $('elev'); if (+e.value !== deg) e.value = deg; const key = deg + ',' + eff.toFixed(1); if (key === elKey) return; elKey = key; txt('elevV', Math.round(eff) + '°'); const f = eff > 4.5 && eff > deg + 1.5; txt('elevL', f ? 'Vướng, tự nâng' : 'Nâng cơ'); $('elevL').title = f ? 'Cán cơ vướng băng hoặc bi phía sau nên phải nâng ' + Math.round(eff) + '°' : ''; };
+  UI.setDir = d => { const v = ((d * 180 / Math.PI) % 360 + 360) % 360; if (v.toFixed(2) === dirKey) return; dirKey = v.toFixed(2); txt('fineV', f1(v, 2) + '°'); $('fine').setAttribute('aria-valuenow', v.toFixed(2)); };
   UI.setChalk = c => { $('chalkBar').style.width = c * 100 + '%'; $('bChalk').classList.toggle('low', c < .4); $('bChalk').setAttribute('aria-label', 'Xoa lơ, còn ' + Math.round(c * 100) + '%'); };
   UI.setView = (v, a) => { txt('vView', (VIEWS.find(x => x[0] === v) || ['', ''])[1]); txt('vAim', a === 'full' ? 'Ngắm đủ' : a === 'short' ? 'Ngắm ngắn' : 'Không ngắm'); $('bAim').setAttribute('aria-label', 'Đường ngắm: ' + $('vAim').textContent); $('bView').setAttribute('aria-label', 'Góc nhìn: ' + $('vView').textContent); };
   UI.setCueName = n => { $('bCue').title = 'Đổi cơ, đang cầm: ' + n; $('bCue').setAttribute('aria-label', $('bCue').title); };
@@ -329,7 +333,8 @@
   const LEG = `<span>${ln('#fff')}bi cái</span><span>${ln('#ffc64a', 0, 4)}bi bị đánh</span><span>${ln('#bfe6ff', 1)}bi cái sau khi chạm</span><span><svg viewBox="0 0 34 12" aria-hidden="true"><ellipse cx="17" cy="6" rx="14" ry="5" fill="#bfe6ff44" stroke="#bfe6ff" stroke-width="1.500"/></svg>chỗ bi cái dừng</span>`;
   UI.coach = a => { if (a) UI.note(''); keep('coach', a ? `<div><b>${esc(a.what)}</b><p>${esc(a.tip)}</p></div>${a.ly ? `<button class="btn sq" data-act="coachWhy" data-arg="${a.ly}" aria-label="Vì sao? Xem bài vật lý ${esc(B.Theory.get(a.ly).name)}" title="Vì sao? Xem bài vật lý">${I.help}</button>` : ''}<button class="btn sq" data-act="coachOff" aria-label="Đóng phân tích">${I.close}</button>` : ''); };
   UI.tablesHtml = (T, code, f, msg) => `${fld('Tốc độ nỉ', seg('f.cloth', CLOTH, f.cloth))}${fld('Băng', seg('f.rail', RAILS, f.rail))}
-    ${fld('Lưu thế này', '<div class="two"><input type="text" id="tbName" maxlength="28" placeholder="Tên thế bi"><button class="btn pri" data-act="tbSave">Lưu</button></div>', '', 'tbName')}
+    ${fld('Lưu thế này', '<div class="two"><input type="text" id="tbName" maxlength="28" placeholder="Tên thế bi"><button class="btn pri" data-act="tbSave">Lưu</button></div>', 'Thế đang bày luôn tự lưu, lần sau vào Bàn tự do vẫn còn.', 'tbName')}
+    <button class="btn" data-act="tbReset">${I.rack}Về thế mặc định</button>
     ${T.length ? `<div class="tb">${T.map((t, i) => `<div><span>${esc(t.name)}</span><button class="btn" data-act="tbOpen" data-arg="${i}">Mở</button><button class="btn" data-act="tbShare" data-arg="${i}">Lấy mã</button><button class="btn sq" data-act="tbDel" data-arg="${i}" aria-label="Xoá ${esc(t.name)}">${I.close}</button></div>`).join('')}</div>` : '<p class="mute" style="padding:10px 0">Chưa lưu thế nào.</p>'}
     ${fld('Mã để gửi', `<div class="two"><input type="text" id="tbCode" readonly value="${esc(code)}"><button class="btn" data-act="tbCopy">Sao chép</button></div>`, '', 'tbCode')}
     ${fld('Dán mã', '<div class="two"><input type="text" id="tbIn" placeholder="BIDA1-…" autocomplete="off" spellcheck="false"><button class="btn" data-act="tbLoad">Mở mã</button></div>', '', 'tbIn')}<p id="tbMsg" role="status">${esc(msg || '')}</p>`;
