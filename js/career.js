@@ -119,7 +119,7 @@
   function fresh() {
     return { v: 1, name: 'Bạn', coins: 300, xp: 0, cues: ['quan'], cue: 'quan', breakCue: 'quan', jumpCue: null, themes: ['xanhla', 'xanhgiai', 'oc'],
       theme: { clothId: 'xanhgiai', woodId: 'oc', cloth: '#1f6fa8', wood: '#5a3825' },
-      stats: JSON.parse(JSON.stringify(STATS)), drills: {}, achievements: {}, trophies: {}, tour: null, lastTour: null, settings: {} };
+      stats: JSON.parse(JSON.stringify(STATS)), recent: [], drills: {}, achievements: {}, trophies: {}, tour: null, lastTour: null, settings: {} };
   }
 
   // ---- Lưu / đọc ----
@@ -165,6 +165,7 @@
       else p.stats[k] = num(o.stats[k], p.stats[k] || 0);
     }
     for (const k of ['achievements', 'trophies', 'settings']) if (isObj(o[k])) p[k] = o[k];
+    p.recent = Array.isArray(o.recent) ? o.recent.filter(r => isObj(r) && r.l in RATING).slice(-10).map(r => ({ l: r.l, w: r.w ? 1 : 0 })) : [];
     p.drills = {}; if (isObj(o.drills)) for (const k in o.drills) { const s = stars3(o.drills[k]); if (s) p.drills[k] = s; }
     for (const k of ['achievements', 'trophies']) for (const j in p[k]) if (!(num(p[k][j], 0) > 0)) delete p[k][j];
     if (validTour(o.tour)) {
@@ -207,9 +208,9 @@
         add('Ăn bi', 1, 2);
         if (s.cut >= 50) { S.cuts++; add(s.cut >= 70 ? 'Cắt siêu mỏng' : 'Cắt mỏng', s.cut >= 70 ? 8 : 4, s.cut >= 70 ? 8 : 4); }
         if (s.dist >= 2.2 && !s.bank && !s.kick) add('Đường dài', 3, 3);
-        if (s.bank) { S.banks++; add(s.bank > 1 ? 'Bank ' + s.bank + ' băng' : 'Bank', 6 * s.bank, 6 * s.bank); }
-        if (s.kick) { S.kicks++; add('Kick ' + s.kick + ' băng', 6 * s.kick, 6 * s.kick); }
-        if (s.combo) { S.combos++; add('Combo', 6, 6); }
+        if (s.bank) { S.banks++; add(s.bank > 1 ? 'Qua ' + s.bank + ' băng' : 'Qua băng', 6 * s.bank, 6 * s.bank); }
+        if (s.kick) { S.kicks++; add(s.kick > 1 ? s.kick + ' băng trước' : 'Băng trước', 6 * s.kick, 6 * s.kick); }
+        if (s.combo) { S.combos++; add('Bi đẩy bi', 6, 6); }
         if (s.jump) { S.jumps++; add('Nhảy bi', 12, 12); }
         if (Math.abs(s.english) >= 0.25) { S.spins++; add('Áp phê', 2, 2); }
         if (s.potCount > 1) add('Ăn ' + s.potCount + ' bi một cú', 4, 4);
@@ -232,7 +233,7 @@
     const res = { won, coins: 0, xp: 0, lines: [], levelUp: null };
     if (g.matchWinner == null) return res;
     if (opp.ai == null) return res;                      // hai người chơi chung máy: không tính sự nghiệp
-    S.matches++;
+    S.matches++; p.recent = (p.recent || []).concat({ l: opp.ai, w: won ? 1 : 0 }).slice(-10); // để gợi ý giải vừa sức
     const pay = LEVEL_PAY[opp.ai] || 20, len = Math.sqrt(g.raceTo);
     if (won) {
       S.matchesWon++; S.streak++; S.bestStreak = Math.max(S.bestStreak, S.streak); S.beat[opp.ai] = (S.beat[opp.ai] || 0) + 1;
@@ -337,6 +338,17 @@
     p.tour = { id, round: 0, players, rounds: [r0], prize: 0, match: null };
     return { ok: true, text: 'Đã ghi danh ' + T.name + '.' };
   }
+  // Ước lượng sức người chơi trên thang RATING: xuất phát từ trình cao nhất từng thắng, chỉnh theo 10 trận gần đây.
+  function strength(p) {
+    const beat = Object.keys(p.stats.beat || {}).filter(l => p.stats.beat[l] > 0 && l in RATING).map(l => RATING[l]), mid = beat.length ? Math.max(...beat) : 100; let w = 0, m = 0;
+    for (let r = -100; r <= 1000; r += 20) { let q = Math.exp(-(((r - mid) / 170) ** 2) / 2); for (const g of p.recent || []) { const e = 1 / (1 + Math.pow(10, (RATING[g.l] - r) / 250)); q *= g.w ? e : 1 - e; } w += q; m += q * r; }
+    return m / w;
+  }
+  // Trình đối thủ của một giải và giải có vượt sức không (chỉ để nhắc, không chặn).
+  function tourLevels(p, T) {
+    const L = T.field.map(o => o.level).sort((a, b) => RATING[a] - RATING[b]), mid = L[L.length >> 1], win = 1 / (1 + Math.pow(10, (RATING[mid] - strength(p)) / 250));
+    return { low: L[0], high: L[L.length - 1], mid, hard: win < 0.25, played: (p.recent || []).length, won: (p.recent || []).filter(g => g.w).length };
+  }
   function simMatch(la, lb, raceTo, rng) {
     const pr = 1 / (1 + Math.pow(10, (RATING[lb] - RATING[la]) / 500));
     let a = 0, b = 0; while (a < raceTo && b < raceTo) { if (rng() < pr) a++; else b++; }
@@ -403,5 +415,5 @@
   }
 
   B.Career = { KEY, CUES, CLOTHS, TABLES, TOURNAMENTS, ACHIEVEMENTS, RATING, cueFacts, ballSpeed, fresh, load, save, migrate, levelOf, cueOf, rewardShot, rewardMatch, recordDrill, checkAchievements,
-    buy, equip, startTournament, currentMatch, reportMatch, abandonTournament, bracket, summary };
+    strength, tourLevels, buy, equip, startTournament, currentMatch, reportMatch, abandonTournament, bracket, summary };
 })(globalThis.Bida = globalThis.Bida || {});

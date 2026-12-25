@@ -144,8 +144,8 @@
         <div class="row" style="padding:6px 0 10px"><button class="btn pri" id="playTour" data-act="playTour">${saved ? 'Đánh tiếp trận đang dở' : 'Vào trận'}</button><button class="btn bad" data-act="quitTour">Bỏ giải</button></div>`;
     }
     panel('Giải đấu', top + B.Career.TOURNAMENTS.map(t => {
-      const lock = lv.level < (t.reqLevel || 0), poor = p.coins < t.entry;
-      return `<div class="li ${lock ? 'off' : ''}"><div><h3>${esc(t.name)}</h3><p>${esc(t.desc)}</p><div class="meta"><span><b>${esc(B.Rules.GAMES[t.game].name)}</b>, chạm ${t.raceTo}</span><span>${t.size} người</span><span>Bàn ${esc(String(t.tableSize).replace('ft', ' ft'))}, ${POCK(t.pocket)}</span><span>Thưởng tới <b>${nf(t.prizes.reduce((a, b) => a + b, 0))}</b> xu</span><span>Phí <b>${t.entry ? nf(t.entry) + ' xu' : 'miễn phí'}</b></span></div></div>
+      const lock = lv.level < (t.reqLevel || 0), poor = p.coins < t.entry, d = B.Career.tourLevels(p, t), opp = d.low === d.high ? lvName(d.low) : lvName(d.low) + ' đến ' + lvName(d.high).toLowerCase();
+      return `<div class="li ${lock ? 'off' : ''}"><div><h3>${esc(t.name)}</h3><p>${esc(t.desc)}</p><div class="meta"><span>Đối thủ: <b>${esc(opp)}</b></span><span><b>${esc(B.Rules.GAMES[t.game].name)}</b>, chạm ${t.raceTo}</span><span>${t.size} người</span><span>Bàn ${esc(String(t.tableSize).replace('ft', ' ft'))}, ${POCK(t.pocket)}</span><span>Thưởng tới <b>${nf(t.prizes.reduce((a, b) => a + b, 0))}</b> xu</span><span>Phí <b>${t.entry ? nf(t.entry) + ' xu' : 'miễn phí'}</b></span></div>${d.hard && !lock && !(cur && p.tour.id === t.id) ? `<p class="hard">Giải này đang hơi quá sức: phần đông đối thủ là ${esc(lvName(d.mid).toLowerCase())}${d.played ? `, còn bạn thắng ${d.won} trên ${d.played} trận gần đây` : ''}. Vẫn đăng ký được.</p>` : ''}</div>
         <div class="act">${lock ? `<span class="mute">Mở ở cấp ${t.reqLevel}</span>` : `<button class="btn" data-act="joinTour" data-arg="${esc(t.id)}" ${cur || poor ? 'disabled' : ''}>${poor && !cur ? 'Chưa đủ xu' : 'Đăng ký'}</button>`}</div></div>`;
     }).join(''), '', p);
   };
@@ -341,6 +341,15 @@
   UI.stars = stars; UI.coinIcon = coin;
   UI.metrics = m => `<div class="met">${m.map(x => `<span>${x[0]} <b>${x[1]}</b></span>`).join('')}</div>`;
   UI.tray = on => `<div class="tray">${Array.from({ length: 15 }, (_, i) => `<button data-act="toggleBall" data-arg="${i + 1}" class="${on.includes(i + 1) ? 'on' : ''}" aria-pressed="${on.includes(i + 1)}" aria-label="Bi ${i + 1}">${ball(i + 1)}</button>`).join('')}</div>`;
+
+  // ---------- hai tab cùng mở ----------
+  // Nằm trên cả hộp thoại thường, chỉ đóng được bằng một trong hai nút.
+  UI.away = function (cb) {
+    let d = $('away'); if (!cb) { if (d) { d.onclose = null; d.close(); d.remove(); } return; }
+    d = document.createElement('dialog'); d.id = 'away'; d.setAttribute('aria-labelledby', 'awayT');
+    d.innerHTML = '<div><h2 id="awayT">Game đang mở ở tab khác</h2><p>Tab này đã tạm dừng và không lưu gì nữa, để khỏi ghi đè xu, cơ và thế bi của tab kia. Nếu dùng tiếp ở đây, game lấy bản lưu mới nhất.</p><div class="foot"><button class="btn pri" data-a="1">Dùng tiếp ở tab này</button><button class="btn" data-a="">Về menu</button></div></div>';
+    document.body.append(d); d.onclick = e => { const b = e.target.closest('[data-a]'); if (b) cb(!!b.dataset.a); }; d.oncancel = e => e.preventDefault(); d.onclose = () => d.showModal(); d.showModal();
+  };
 
   // ---------- hộp thoại trong trang ----------
   let dlgRes = null;

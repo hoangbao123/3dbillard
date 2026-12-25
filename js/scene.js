@@ -235,6 +235,16 @@
     // Chèn vào shader: n = pháp tuyến thế giới. Bi: phần dưới khuất đèn và bị chính bóng của nó che nên tối dần. Băng: mặt dưới nhận ánh nỉ hắt lên.
     const inject = (m, code, key) => { m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n{ vec3 wN = inverseTransformDirection(normal, viewMatrix); ' + code + ' }'); }; m.customProgramCacheKey = () => key; return m; };
     const BALL_AO = 'float g = smoothstep(-1.0, 0.45, wN.y); reflectedLight.indirectDiffuse *= mix(0.16, 1.0, g); reflectedLight.indirectSpecular *= mix(0.30, 1.0, g);\n#ifdef USE_CLEARCOAT\nclearcoatSpecularIndirect *= mix(0.40, 1.0, g);\n#endif\n';
+    // Mặt vát thành gỗ và mũi băng ở xa hẹp hơn một điểm ảnh: pháp tuyến quay cả chục độ trong một điểm ảnh nên sáng tối đọng thành chấm li ti mà MSAA không khử được.
+    // Đo độ quay của pháp tuyến trên mỗi điểm ảnh; quá nhanh thì ngả dần pháp tuyến lên trên cho bằng màu mặt trên. Chỉ áp cho mép quay lưng về phía mắt; mặt phẳng, mặt vát nhìn gần hay quay về phía mắt và góc nhìn từ trên giữ nguyên.
+    // outer = nửa kích thước bàn: thành gỗ lấy hướng mép theo vị trí, vì pháp tuyến nội suy ở viền bị MSAA kéo lệch có khi lật ngược.
+    const thinBevel = (m, outer) => {
+      const f = m.onBeforeCompile; m.onBeforeCompile = sh => { f(sh); if (outer) { sh.uniforms.uHalf = { value: outer }; sh.fragmentShader = 'uniform vec2 uHalf;\n' + sh.fragmentShader; } sh.fragmentShader = sh.fragmentShader.replace('#include <clearcoat_normal_fragment_begin>', `
+{ vec3 gn = normalize(vNormal), up = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz, wv = (vec4(vViewPosition, 0.0) * viewMatrix).xyz; vec2 hn = ` + (outer ? `(cameraPosition - wv).xz; hn = abs(hn.x) - uHalf.x > abs(hn.y) - uHalf.y ? vec2(hn.x, 0.0) : vec2(0.0, hn.y);` : `(vec4(gn, 0.0) * viewMatrix).xz;`) + `
+  float away = -dot(hn, wv.xz) / max(1e-5, length(hn) * length(wv.xz)), k = smoothstep(0.18, 0.50, length(fwidth(gn))) * smoothstep(-0.02, 0.08, away) * (1.0 - smoothstep(0.75, 0.95, wv.y / length(wv))) * step(0.0, cameraPosition.y - wv.y);
+  normal = normalize(mix(normal, up, k)); nonPerturbedNormal = normalize(mix(nonPerturbedNormal, up, k)); }
+#include <clearcoat_normal_fragment_begin>`); }; return m;
+    };
     // Thân, chân bàn: ánh đèn rọi xuống thảm quanh bàn rồi hắt ngược lên, màu nâu đỏ của thảm, càng gần sàn càng rõ
     const FLOOR_GI = k => 'float wy = cameraPosition.y - (vec4(vViewPosition, 0.0) * viewMatrix).y; reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.90, 0.65, 0.53) * ' + k.toFixed(2) + ' * smoothstep(0.80, -0.70, wN.y) * mix(1.0, 0.55, smoothstep(-0.75, -0.05, wy));';
     const CUSH_GI = 'reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.30, 0.285, 0.26) * smoothstep(0.35, -0.55, wN.y);';
@@ -395,9 +405,9 @@
       const cm = tex(clothMap, true, [1 / TS, 1 / TS]), cn = tex(normalCanvas(n, weave, 0.55), false, [1 / TS, 1 / TS]);
       const clothO = { color: theme.cloth, map: cm, normalMap: cn, normalScale: new THREE.Vector2(0.42, 0.42), roughness: 0.94, envMapIntensity: 0.24 };
       M.cloth = qName === 'high' ? new THREE.MeshPhysicalMaterial(Object.assign({ sheen: 0.35, sheenRoughness: 0.55, sheenColor: new THREE.Color(theme.cloth).lerp(new THREE.Color('#fff'), 0.35) }, clothO)) : std(clothO);
-      M.cush = inject(std(Object.assign({}, clothO)), CUSH_GI, 'cush');
+      M.cush = thinBevel(inject(std(Object.assign({}, clothO)), CUSH_GI, 'cush'));
       M.woodTex = tex(woodCanvas(theme.wood, Q.tex, Q.tex, 1), true, [1 / 1.1, 1 / 0.42], THREE.MirroredRepeatWrapping);
-      M.wood = gloss({ map: M.woodTex, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.13, envMapIntensity: 0.6 }); inject(M.wood, FLOOR_GI(0.22), 'wood' + Q.phys);
+      M.wood = gloss({ map: M.woodTex, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.13, envMapIntensity: 0.6 }); thinBevel(inject(M.wood, FLOOR_GI(0.22), 'wood' + Q.phys), new THREE.Vector2(ox, oz));
       M.body = gloss({ map: M.woodTex, color: '#b9aca4', roughness: 0.5, clearcoat: 0.6, clearcoatRoughness: 0.18, envMapIntensity: 1.5 }); inject(M.body, FLOOR_GI(1.05), 'body' + Q.phys);
       const lea = normalCanvas(256, (x, y) => { const t = noise(x / 5, y / 5, 256 / 5 | 0, 256 / 5 | 0); return t * 1.5 + NT[(x + y * 256) & 65535] * 0.25; }, 0.9);
       M.liner = std({ color: '#17150f', roughness: 0.52, normalMap: tex(lea, false, [14, 14]), normalScale: new THREE.Vector2(0.35, 0.35), envMapIntensity: 0.9 });
