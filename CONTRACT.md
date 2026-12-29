@@ -74,10 +74,14 @@ Luật theo WPA: 9 bi (chạm bi nhỏ nhất trước, push-out sau phá, 3 l�
 ## ai.js → `B.AI`
 ```
 B.AI.LEVELS = [ {id, name, aimErr, powErr, spinErr, lookahead, ...} ]   // ≥6 bậc, từ tập tễnh tới vô địch
-B.AI.think(world, g, levelId, { rng, onProgress }) -> Promise<{ shot, call, pushOut, placeCue:null|{x,z}, desc }>   // chia nhỏ việc, không khoá khung hình > 10 ms
+B.AI.think(world, g, levelId, { rng, onProgress, persona? }) -> Promise<{ shot, call, pushOut, placeCue:null|{x,z}, desc, ease }>   // chia nhỏ việc, không khoá khung hình > 10 ms
 B.AI.decide(world, g, levelId) -> optionId
+B.AI.persona(name) -> {waggles 2..6, pace 0.8..1.25, breakSide ±1, chalk 0..1, bold -1..1}   // đóng băng, tất định theo tên
 ```
 AI chỉ lấy cú tốt nhất qua mô phỏng thật (bi ma + bù throw + vị trí cú sau), biết băng/an toàn/kick, rồi thêm sai số theo trình.
+- `ease` (0..1): xác suất thành công ước tính, để giao diện định thời gian nghĩ. Ăn/bank/combo: tỉ lệ ăn; thủ 0,3–0,7; kick 0–0,4; phá 0,6; đẩy bi 0,5; cú dự phòng 0,3.
+- `persona`: `bold` chỉ nghiêng nhẹ giữa tấn công và thủ; `breakSide` và `pace` chọn chỗ phá quen; `waggles`, `chalk` chỉ cho giao diện. Không truyền thì `bold = 0`, chỗ phá lấy theo tên người chơi trong `g.players`.
+- Chỗ phá: mỗi người giữ một chỗ suốt trận, ba lần phá liền không có bi rơi mới đổi. Trí nhớ gắn với đối tượng `g`, nên phải dùng cùng một `g` cho cả trận; sau khi `restore` thì về lại chỗ quen.
 
 ## drills.js → `B.Drills`
 `B.Drills.LIST = [{ id, group:'Cule'|'Trô'|'Áp phê'|..., name, desc, tip, table?, balls:[{id,x,z}] hoặc setup(table)->balls, suggest:shot|null, target?:{x,z,r}, check(world, events)->{ok, stars 0..3, text} }]`

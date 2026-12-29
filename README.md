@@ -19,6 +19,7 @@ rồi vào http://localhost:8000. Thư viện three.js đã nằm sẵn trong `v
 - 26 bài luyện tập chấm sao và bàn tự do xếp bi tuỳ ý.
 - Góc nhìn thứ nhất, thứ ba, trên cao, tự do. Xem lại cú đánh ở tốc độ chậm.
 - Thanh lực ghi km/h và quãng lăn, ví dụ "≈ 1,9 lượt bàn": bi cái đặt ở vạch đầu bàn, chạy dọc bàn không vướng gì thì lăn được mấy chiều dài bàn. Số này chạy từ lõi vật lý với đúng lực, xoáy, độ nâng, cơ, nỉ và băng đang dùng.
+- Máy đánh có nhịp riêng theo tên và theo cú: bi dễ thì đánh nhanh, cú khó, kick, cú thủ và bi quyết định thì nghĩ lâu hơn, đôi lúc xoa lơ hoặc ngắm lại; mỗi lượt không quá 7 giây.
 - Cài đặt "Tay thật" (mặc định tắt): mỗi cú của người chơi lệch ngẫu nhiên theo phân phối chuẩn, khoảng ±2% lực và ±0,1° hướng, tăng tới ±3% và ±0,15° khi đánh hết sức, cắt ở 2,5 lần. Máy và Cú mẫu không lệch; Đánh lại, Xem lại dùng đúng cú đã đánh.
 - Sao lưu hồ sơ thành một mã chép được (Cài đặt → Sao lưu), khôi phục trên máy khác. Khôi phục sẽ bỏ ván đang dở trên máy đó.
 

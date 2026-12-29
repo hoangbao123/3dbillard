@@ -141,7 +141,7 @@
   // ---------- bắt đầu ----------
   function enter(mode, cfg, saved) {
     claim(); { const c = S.pickCue && cueOf(S.pickCue); if (c && c.kind !== 'play') S.pickCue = null; } // cơ phá, cơ nhảy chỉ giữ trong bài đang đánh
-    peek(false); S.token++; S.mode = mode; S.cfg = cfg; S.paused = false; S.replay = null; S.real = null; S.pack = null; S.saveBalls = null; S.drag = null; S.undo = null; S.sample = false; S.last = S.mine = S.before = null; S.layout = null; S.zone = null; S.lesson = null; S.again = null; S.pickHere = false; T.unmount(); stopCoach(); if (S.ownAim) { S.plan.play = S.ownAim.power; S.ownAim = null; } S.suggest = false; S.sugAim = null; S.shot = null; S.ff = false; S.pushOut = false; S.busy = false;
+    peek(false); S.token++; S.think = S.ghost = S.chalkAt = null; S.mode = mode; S.cfg = cfg; S.paused = false; S.replay = null; S.real = null; S.pack = null; S.saveBalls = null; S.drag = null; S.undo = null; S.sample = false; S.last = S.mine = S.before = null; S.layout = null; S.zone = null; S.lesson = null; S.again = null; S.pickHere = false; T.unmount(); stopCoach(); if (S.ownAim) { S.plan.play = S.ownAim.power; S.ownAim = null; } S.suggest = false; S.sugAim = null; S.shot = null; S.ff = false; S.pushOut = false; S.busy = false;
     S.table = B.Table.make({ size: cfg.size, pocket: cfg.pocket });
     S.world = newWorld(cfg);
     S.assist = cfg.assist || profile.settings.assist; S.view = profile.settings.view; S.cueId = profile.cue; S.chalk = saved && saved.chalk || [1, 1];
@@ -629,10 +629,10 @@
   const showPower = () => { if (S.replay) return; const p = S.drag != null ? S.drag : S.aim.power, s = barShot(p); UI.setPower(S.aim.power, S.drag, p > 0 ? ballSpeed(s) : 0, p > 0 && slip(s)); };
   const idlePull = () => profile.settings.stroke === 'set' ? .015 + S.aim.power * .1 : 0;
   // Lực dự định: nhớ riêng cho cú phá và cú thường
-  function setPower(p) { S.aim.power = clamp(p, .02, 1); S.plan[S.brk ? 'brk' : 'play'] = S.aim.power; if (!S.suggest) { tutDone('power'); keepPlan(); } UI.adjusting(); showPower(); changed(); }
+  function setPower(p) { S.aim.power = clamp(p, .02, 1); S.plan[S.brk ? 'brk' : 'play'] = S.aim.power; if (!S.suggest) { tutDone('power'); keepPlan(); } showPower(); changed(); }
   // Lực đã đặt được nhớ cùng Cài đặt, tải lại trang vẫn còn. Lực của Cú mẫu thì không nhớ.
   let planT = 0; const savePlan = () => { clearTimeout(planT); planT = 0; profile.settings.plan = { play: S.plan.play, brk: S.plan.brk }; saveProfile(); }, keepPlan = () => { if (S.ownAim) return; clearTimeout(planT); planT = setTimeout(savePlan, 300); };
-  function setDrag(p) { S.drag = p; S.pull = p == null ? 0 : .02 + p * .3; UI.adjusting(p != null); showPower(); changed(); }
+  function setDrag(p) { S.drag = p; S.pull = p == null ? 0 : .02 + p * .3; showPower(); changed(); }
   // Giữ để nhìn cả bàn từ trên, thả ra về đúng góc cũ. Trong lúc giữ, ai đổi góc máy thì để dành tới khi thả.
   const PEEK_T = .25; // giây, vào ra nhanh hơn đổi góc thường
   function camMode(m) { if (S.peek) S.peek.to = m; else scene.camera.setMode(m); }
@@ -742,22 +742,55 @@
   // ---------- máy ----------
   // Nhịp ngắm theo trình [nghĩ (giây), xoay cơ, số lần nhấp cơ, giây mỗi lần nhấp]: tay mơ chọc vội, tay cao nhấp cơ đều.
   const PACE = [[.5, .6, 1, .45], [.7, .8, 1, .7], [.9, 1, 2, .7], [1, 1, 2, .85], [1.1, 1.1, 3, .8], [.9, 1.1, 3, .75], [.8, 1, 3, .7]];
+  // Tính cách theo tên (B.AI.persona): waggles 2–6 số lần nhấp cơ, pace nhịp độ, chalk 0–1 mức chăm xoa lơ (chăm nhất: 1 trên 5 cú). Số lần nhấp đổi thì mỗi nhịp dài ngắn theo, tổng thời gian không đổi.
+  const PERSONA = { waggles: 4, pace: 1, chalk: .5 };
+  function personaOf(name) { let p = null; try { p = B.AI.persona && B.AI.persona(name); } catch (e) { /* */ } p = p || {}; const n = (v, a, b, d) => Number.isFinite(v) ? clamp(v, a, b) : d; return { raw: p, waggles: n(p.waggles, 0, 6, PERSONA.waggles), pace: n(p.pace, .6, 1.6, PERSONA.pace), chalk: n(p.chalk, 0, 1, PERSONA.chalk) }; }
+  // Nhịp của một cú. ease (0 khó, 1 dễ) do B.AI.think trả về: thời gian nghĩ và nhấp cơ nhân 0,6 (dễ nhất) tới 1,8 (khó nhất), rồi chừng ±20%.
+  // Số ngẫu nhiên gieo từ thế bi và lượt đánh nên tải lại trang giữa lượt máy vẫn ra đúng nhịp đó. x: { seed, base: PACE[i], persona, hang, hard, win, brk, chalked, place }
+  const AI_MAX = 7, AI_END = .65, AI_PLACE = .5;
+  function aiPace(ease, x) {
+    let q = (x.seed >>> 0) % 2147483646 + 1; const u = () => (q = q * 48271 % 2147483647) / 2147483647; u(); u();
+    const [th, turn, N0, per0] = x.base, P = x.persona, N = N0 + (P.waggles - 4) / 2; let h = 1 - (Number.isFinite(ease) ? clamp(ease, 0, 1) : .5);
+    if (x.brk) h = .65; else { if (x.hard) h = Math.max(h, .7); if (x.win) h = Math.max(h, .75); if (x.hang) h = Math.min(h, x.win ? .4 : .1); }
+    const m = (.6 + 1.2 * h * h) * (.76 + .4 * u()) * P.pace, long = clamp((th + turn + N0 * per0) / 4, .5, 1) * .9, late = (x.spent || 0) > 2.5; let chalk = !x.hang && !x.chalked && u() < P.chalk * .2 ? long : 0, re = !x.brk && h > .35 && u() < .25 * h ? long : 0; const side = u() < .5 ? -1 : 1;
+    if (late) chalk = re = 0; let wag = N0 * per0 * m, think = th * m, n = clamp(Math.round(N * (.55 + .45 * m)), 1, Math.max(1, Math.floor(wag / .32))); if (late) n = Math.min(n, 2);
+    const fix = turn + chalk + re + AI_END, low = (x.spent || 0) + (x.place ? AI_PLACE : 0); think = Math.max(think, low); const over = fix + think + wag - AI_MAX; // vừa đặt bi cái vừa nghĩ
+    if (over > 0) { think = Math.max(low, think - over / 2); wag = AI_MAX - fix - think; } wag = Math.max(.3 * n, wag); const per = wag / n; // máy tính lâu thì bớt nhấp cơ, cả lượt vẫn trong 7 giây
+    return { m, think, turn, n, per, chalk, re, side, place: x.place ? AI_PLACE : 0, total: fix + think + n * per };
+  }
+  function planAI(r, spent) {
+    const g = S.g, T = S.table, me = g.turn, cb = S.world.getBall(0), d = r.desc || '', id = r.call && r.call.ball || mine()[0], b = id && S.world.getBall(id), at = r.placeCue;
+    const pot = !r.pushOut && !(r.call && r.call.safety) && /^Ăn bi/.test(d), hang = pot && !!b && live(b) && T.pockets.some(p => Math.hypot(b.pos.x - p.aimX, b.pos.z - p.aimZ) < .1), hard = !!(r.call && r.call.safety) || /^(Đánh thủ|Đánh băng|Bank|Combo)/.test(d), win = pot && id === +g.game;
+    const key = [g.rackNo, g.score, me, S.stats.shots, S.world.balls.filter(live).map(q => [q.id, q.pos.x.toFixed(3), q.pos.z.toFixed(3)])].join(), n = S.stats.shots[me];
+    const p = aiPace(r.ease, { seed: sig(key), spent, base: S.pace0, persona: S.persona, hang, hard, win, brk: S.brk, chalked: S.chalkAt != null && n - S.chalkAt >= 0 && n - S.chalkAt < 3, place: !!(at && g.ballInHand && cb && Math.hypot(at.x - cb.pos.x, at.z - cb.pos.z) > .01) });
+    if (p.chalk) S.chalkAt = n; return p;
+  }
+  // Nghĩ (tính cả thời gian máy tính thật), đặt bi cái, xoa lơ rồi mới cúi xuống ngắm. Chạy theo khung hình nên Tạm dừng, khoá tab và Tua nhanh đều có tác dụng ngay.
+  function stepThink(dt) {
+    const k = S.think, A = S.aim; if (!k) return; k.t += dt * (S.ff ? 3 : 1) * S.timeScale;
+    if (S.aimTo != null && !(k.p && k.p.place)) A.dir = wrap(A.dir + wrap(S.aimTo - A.dir) * Math.min(1, dt * 2.2)); if (!k.p) return;
+    const P = k.p, u = P.place ? clamp((k.t - k.at) / P.place, 0, 1) : 1, c = k.r.placeCue;
+    if (u < 1) { const e = u * u * (3 - 2 * u); S.ghost = { x: k.from.x + (c.x - k.from.x) * e, y: R + .03 * Math.sin(Math.PI * u), z: k.from.z + (c.z - k.from.z) * e }; return; }
+    if (S.ghost || P.place && !k.put) { k.put = true; S.ghost = null; S.world.placeBall(0, c.x, c.z); scene.clearTrail(); UI.status(S.waitTxt); A.dir = k.r.shot.dir + .25 * P.side; }
+    const t1 = Math.max(P.think, k.at + P.place), w = k.t - t1;
+    if (w > 0 && w < P.chalk) { if (!k.ch) { k.ch = true; UI.status(who() + ' xoa lơ…'); } S.pull = .03 + .2 * Math.sin(Math.PI * w / P.chalk); return; }
+    if (w >= P.chalk) { S.pull = .03; const r = k.r; S.pace = P; S.think = null; aiPlay(r); }
+  }
   function aiTurn() {
-    stopCoach(); const g = S.g, tk = S.token; S.phase = 'ai-think'; S.call = null; S.pred = null; S.aim.a = S.aim.b = S.aim.elev = 0; S.drag = null; S.undo = null; S.pull = .03; S.busy = true;
-    const lv = B.AI.levelOf(g.players[g.turn].ai); S.brk = g.phase === 'break'; S.cueId = (S.brk ? lv.breakCue : lv.cue) || 'quan'; scene.setCue(cueOf(S.cueId).look); S.pace = PACE[Math.max(0, B.AI.LEVELS.indexOf(lv))] || PACE[2];
+    UI.note(''); stopCoach(); const g = S.g, tk = S.token; S.phase = 'ai-think'; S.call = null; S.pred = null; S.aim.a = S.aim.b = S.aim.elev = 0; S.drag = null; S.undo = null; S.pull = .03; S.busy = true;
+    const lv = B.AI.levelOf(g.players[g.turn].ai); S.brk = g.phase === 'break'; S.cueId = (S.brk ? lv.breakCue : lv.cue) || 'quan'; scene.setCue(cueOf(S.cueId).look); S.pace0 = PACE[Math.max(0, B.AI.LEVELS.indexOf(lv))] || PACE[2]; S.persona = personaOf(who()); S.ghost = null; const K = S.think = { t: 0, at: 0, r: null, p: null };
     UI.alt(''); UI.enable(false); scene.updateAim(null, { show: 'none' }); camMode(S.view); refreshCtl(); UI.setPower(null); corner(); scene.highlight(g.game === '8' ? [] : mine());
     const cb = S.world.getBall(0), t = S.world.getBall(mine()[0]); if (t && live(cb)) S.aimTo = Math.atan2(t.pos.z - cb.pos.z, t.pos.x - cb.pos.x);
     if (!$('status').textContent) UI.status(who() + ' đang ngắm…');
     S.waitTxt = who() + ' đang ngắm…';
     const t0 = performance.now();
-    Promise.resolve().then(() => B.AI.think(S.world, g, g.players[g.turn].ai, { rng: Math.random })).catch(e => { console.error('AI', e); return null; }).then(r => {
-      const wait = Math.max(0, S.pace[0] * 1000 / S.timeScale / (S.ff ? 3 : 1) - (performance.now() - t0));
-      setTimeout(() => { if (tk === S.token) aiPlay(r); }, wait);
+    Promise.resolve().then(() => B.AI.think(S.world, g, g.players[g.turn].ai, { rng: Math.random, persona: S.persona.raw })).catch(e => { console.error('AI', e); return null; }).then(r => {
+      if (tk !== S.token || S.think !== K) return; if (!r || !r.shot) r = { shot: { dir: S.aimTo || 0, elev: .03, speed: 2, a: 0, b: 0 } };
+      const el = (performance.now() - t0) / 1000 * S.timeScale * (S.ff ? 3 : 1), p = planAI(r, Math.min(el, 4)), cb = S.world.getBall(0); K.t = K.at = Math.max(K.t, Math.min(p.think, el)); K.r = r; K.p = p; if (p.place) { K.from = { x: cb.pos.x, z: cb.pos.z }; UI.status(who() + ' đặt bi cái'); }
     });
   }
   function aiPlay(r) {
     if (S.paused) { const tk = S.token; return void setTimeout(() => { if (tk === S.token) aiPlay(r); }, 200); }
-    if (!r || !r.shot) r = { shot: { dir: S.aimTo || 0, elev: .03, speed: 2, a: 0, b: 0 } };
     if (r.placeCue && S.g.ballInHand) S.world.placeBall(0, r.placeCue.x, r.placeCue.z);
     S.pushOut = !!r.pushOut; S.call = r.call ? Object.assign({ safety: false }, r.call) : null;
     const s = liftAI(Object.assign({ cue: cueSpec(), chalk: 1, seed: rnd() }, r.shot)); S.shot = s; S.aimTo = null;
@@ -774,10 +807,11 @@
     const up = Object.assign({}, s, { elev: e }); return key(s) === key(up) ? up : s;
   }
   function stepAI(dt) {
-    const k = S.ai, s = S.shot, A = S.aim; k.t += dt * (S.ff ? 3 : 1) * S.timeScale; const sm = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }, u = sm(k.t / S.pace[1]), nT = S.pace[2] * S.pace[3];
-    A.dir = wrap(k.d0 + k.dd * u); A.a = k.a * u; A.b = k.b * u; A.elev = k.e * u;
-    const t = k.t - S.pace[1]; S.pull = t < 0 ? .03 : t < nT ? .03 + (k.pull * .45) * (0.5 - 0.5 * Math.cos(t / S.pace[3] * TAU)) : .03 + (k.pull - .03) * sm((t - nT) / .55);
-    if (t > nT + .65) { A.dir = s.dir; UI.setSpin(s.a, s.b, s.elev); const call = callOf(); startStroke(s, k.pull, S.pull); S.callNow = call; }
+    const k = S.ai, s = S.shot, A = S.aim; k.t += dt * (S.ff ? 3 : 1) * S.timeScale; const sm = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }, P = S.pace, u = sm(k.t / P.turn), nT = P.n * P.per, t = k.t - P.turn, v = P.re && t > nT ? clamp((t - nT) / P.re, 0, 1) : 0;
+    A.dir = wrap(k.d0 + k.dd * u + (v ? P.side * .9 * DEG * Math.sin(Math.PI * Math.min(1, v * 1.25)) : 0)); // ngắm lại: ngừng nhấp, xê cơ rồi trả về
+    A.a = k.a * u; A.b = k.b * u; A.elev = k.e * u;
+    S.pull = t < 0 ? .03 : t < nT ? .03 + (k.pull * .45) * (0.5 - 0.5 * Math.cos(t / P.per * TAU)) : .03 + (k.pull - .03) * sm((t - nT - P.re) / .55);
+    if (t > nT + P.re + AI_END) { A.dir = s.dir; UI.setSpin(s.a, s.b, s.elev); const call = callOf(); startStroke(s, k.pull, S.pull); S.callNow = call; }
   }
 
   // ---------- kết ván ----------
@@ -913,15 +947,16 @@
     const A = S.aim;
     if (!S.paused) {
       if (S.phase === 'aim') { keys(dt); if (S.dirty) scene.syncBalls(S.world, 1); updatePredict(); if (S.real && !S.real.on && S.pull > 0) { S.pull = Math.max(0, S.pull - dt * .8); if (!S.pull) S.real = null; } if (!S.real && S.drag == null) S.pull = idlePull(); if (S.call && t - (S.nameT || 0) > 400) { S.nameT = t; namePockets(); corner(); } }
-      else if (S.phase === 'ai-think') { if (S.aimTo != null) A.dir = wrap(A.dir + wrap(S.aimTo - A.dir) * Math.min(1, dt * 2.2)); }
+      else if (S.phase === 'ai-think') stepThink(dt);
       else if (S.phase === 'ai-aim') stepAI(dt);
       if (S.phase === 'stroke') { const k = S.stroke; k.t += dt * Math.min(S.timeScale, 4); const u = (k.t - k.back) / k.dur; if (u < 0) { const q = k.t / k.back; S.pull = k.p0 + (k.from - k.p0) * q * (2 - q); } else if (u >= 1) { S.pull = 0; doStrike(); } else S.pull = k.from * (1 - u * u); }
       if (S.phase === 'run') stepRun(run);
     }
     const cb = S.world.getBall(0), aiming = ['aim', 'ai-think', 'ai-aim', 'stroke'].includes(S.phase);
     if (aiming && cb) S.cuePos = { x: cb.pos.x, y: cb.pos.y, z: cb.pos.z, dir: S.phase === 'stroke' ? S.shot.dir : A.dir, elev: S.phase === 'stroke' ? S.shot.elev : S.phase === 'aim' ? effElev() : A.elev, a: A.a, b: A.b };
-    const c = S.cuePos; scene.syncBalls(S.world, 1);
-    if (c) scene.updateCue(S.phase === 'run' && c.ahead ? cueAfter(c, S.runT, S.world.balls) : Object.assign({}, c, { visible: aiming && live(cb), pull: S.pull }));
+    if (S.ghost && S.phase !== 'ai-think') S.ghost = null; const c = S.cuePos, gh = S.ghost;
+    if (gh) scene.syncBalls({ balls: S.world.balls.map(b => b.id ? b : { id: 0, pos: gh, q: b.q, vel: b.vel, w: b.w, state: 'rest', pocket: null }) }, 1), scene.clearTrail(); else scene.syncBalls(S.world, 1); // máy đang đặt bi cái: chỉ hình di chuyển, thế bi chưa đổi
+    if (c) scene.updateCue(S.phase === 'run' && c.ahead ? cueAfter(c, S.runT, S.world.balls) : Object.assign({}, c, { visible: aiming && live(cb) && !gh, pull: S.pull }));
     cam(dt, cb, c ? c.dir : A.dir, c ? c.elev : 0, aiming, S.phase === 'run' || S.phase === 'settle');
     scene.render();
   }
@@ -1150,6 +1185,6 @@
     requestAnimationFrame(frame);
     try { window.claude && window.claude.hot && window.claude.hot.snapshot && window.claude.hot.snapshot(snapshot); } catch (e) { /* */ }
   }
-  window.__bida = { S, act, shoot, setPower, speedOf, powerOf, nextTurn, namePockets, analyse: analyseFull, pairs, peek, encodeTable, decodeTable, encodeProfile, decodeProfile, sig, letGo, hud: () => hud(), RL, stepLaps, lapWorld, shake, handSd, realStart, realMove, makeShot: p => makeShot(speedOf(p), 1), tapBall: id => { const b = S.world.getBall(id).pos, v = scene.project(b.x, b.y, b.z), c = canvas.getBoundingClientRect(); tap(v.x + c.left, v.y + c.top); }, setSpin, setElev, snapshot, sync, get scene() { return scene; }, get world() { return S.world; }, get g() { return S.g; }, get profile() { return profile; }, get fps() { return fps; }, live, changed, saveProfile };
+  window.__bida = { S, act, shoot, setPower, speedOf, powerOf, nextTurn, namePockets, analyse: analyseFull, pairs, peek, encodeTable, decodeTable, encodeProfile, decodeProfile, sig, letGo, hud: () => hud(), aiPace, planAI, PACE, personaOf, RL, stepLaps, lapWorld, shake, handSd, realStart, realMove, makeShot: p => makeShot(speedOf(p), 1), tapBall: id => { const b = S.world.getBall(id).pos, v = scene.project(b.x, b.y, b.z), c = canvas.getBoundingClientRect(); tap(v.x + c.left, v.y + c.top); }, setSpin, setElev, snapshot, sync, get scene() { return scene; }, get world() { return S.world; }, get g() { return S.g; }, get profile() { return profile; }, get fps() { return fps; }, live, changed, saveProfile };
   if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start); else start(window.claude && window.claude.hot && window.claude.hot.data || {});
 })(globalThis.Bida = globalThis.Bida || {});

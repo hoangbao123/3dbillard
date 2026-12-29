@@ -4,14 +4,15 @@
   'use strict';
   // aimErr: sai số hướng (rad); powErr: sai số lực (tỉ lệ); spinErr: sai số điểm chạm (R)
   // targets: số cú ăn được xét kỹ; mc: số lần thử nhiễu mỗi cú; whim: độ "nhìn nhầm" khi so cú; budget: ms nghĩ tối đa
+  // hide: giá trị của việc giấu hẳn bi (đối thủ phải kick, dễ phạm lỗi); trình càng cao càng cố giấu
   const LEVELS = [
-    { id: 'tap', name: 'Tập tễnh', desc: 'Mới cầm cơ, thấy bi là đánh.', aimErr: 0.0160, powErr: 0.20, spinErr: 0.08, lookahead: 0, targets: 2, mc: 1, whim: 0.35, safe: false, maxSpin: 0.15, breakSpeed: 4.4, budget: 500, cue: 'quan', breakCue: 'quan' },
-    { id: 'quan', name: 'Dân quán', desc: 'Ăn được bi dễ, chưa biết đi vị trí.', aimErr: 0.0085, powErr: 0.15, spinErr: 0.062, lookahead: 0, targets: 3, mc: 2, whim: 0.18, safe: false, maxSpin: 0.25, breakSpeed: 5.2, budget: 700, cue: 'phong', breakCue: 'phong' },
-    { id: 'kha', name: 'Tay khá', desc: 'Biết trô, cule và bắt đầu tính bi kế.', aimErr: 0.0054, powErr: 0.11, spinErr: 0.048, lookahead: 1, targets: 3, mc: 3, whim: 0.09, safe: true, maxSpin: 0.35, breakSpeed: 6.0, budget: 1000, cue: 'mem', breakCue: 'phacung' },
-    { id: 'tinh', name: 'Cao thủ tỉnh', desc: 'Ăn chắc, thủ kín, ít khi biếu bàn.', aimErr: 0.0035, powErr: 0.08, spinErr: 0.036, lookahead: 1, targets: 4, mc: 4, whim: 0.04, safe: true, maxSpin: 0.42, breakSpeed: 6.7, budget: 1300, cue: 'ghep', breakCue: 'phacung' },
-    { id: 'quocgia', name: 'Kiện tướng quốc gia', desc: 'Dọn bàn thường xuyên.', aimErr: 0.0023, powErr: 0.058, spinErr: 0.027, lookahead: 2, targets: 4, mc: 5, whim: 0.015, safe: true, maxSpin: 0.46, breakSpeed: 7.2, budget: 1600, cue: 'carbon', breakCue: 'phacarbon' },
-    { id: 'pro', name: 'Chuyên nghiệp quốc tế', desc: 'Một lỗi của bạn là một ván của họ.', aimErr: 0.0016, powErr: 0.044, spinErr: 0.02, lookahead: 2, targets: 5, mc: 6, whim: 0.006, safe: true, maxSpin: 0.48, breakSpeed: 7.6, budget: 1900, cue: 'carbon', breakCue: 'phacarbon' },
-    { id: 'vodich', name: 'Vô địch thế giới', desc: 'Gần như không trượt.', aimErr: 0.00065, powErr: 0.024, spinErr: 0.011, lookahead: 2, targets: 6, mc: 7, whim: 0, safe: true, maxSpin: 0.48, breakSpeed: 8.0, budget: 2200, cue: 'rong', breakCue: 'phacarbon' }
+    { id: 'tap', name: 'Tập tễnh', desc: 'Mới cầm cơ, thấy bi là đánh.', aimErr: 0.0160, powErr: 0.20, spinErr: 0.08, lookahead: 0, targets: 2, mc: 1, whim: 0.35, safe: false, hide: 0, maxSpin: 0.15, breakSpeed: 4.4, budget: 500, cue: 'quan', breakCue: 'quan' },
+    { id: 'quan', name: 'Dân quán', desc: 'Ăn được bi dễ, chưa biết đi vị trí.', aimErr: 0.0085, powErr: 0.15, spinErr: 0.062, lookahead: 0, targets: 3, mc: 2, whim: 0.18, safe: false, hide: 0, maxSpin: 0.25, breakSpeed: 5.2, budget: 700, cue: 'phong', breakCue: 'phong' },
+    { id: 'kha', name: 'Tay khá', desc: 'Biết trô, cule và bắt đầu tính bi kế.', aimErr: 0.0054, powErr: 0.11, spinErr: 0.048, lookahead: 1, targets: 3, mc: 3, whim: 0.09, safe: true, hide: 0.10, maxSpin: 0.35, breakSpeed: 6.0, budget: 1000, cue: 'mem', breakCue: 'phacung' },
+    { id: 'tinh', name: 'Cao thủ tỉnh', desc: 'Ăn chắc, thủ kín, ít khi biếu bàn.', aimErr: 0.0035, powErr: 0.08, spinErr: 0.036, lookahead: 1, targets: 4, mc: 4, whim: 0.04, safe: true, hide: 0.16, maxSpin: 0.42, breakSpeed: 6.7, budget: 1300, cue: 'ghep', breakCue: 'phacung' },
+    { id: 'quocgia', name: 'Kiện tướng quốc gia', desc: 'Dọn bàn thường xuyên.', aimErr: 0.0023, powErr: 0.058, spinErr: 0.027, lookahead: 2, targets: 4, mc: 5, whim: 0.015, safe: true, hide: 0.22, maxSpin: 0.46, breakSpeed: 7.2, budget: 1600, cue: 'carbon', breakCue: 'phacarbon' },
+    { id: 'pro', name: 'Chuyên nghiệp quốc tế', desc: 'Một lỗi của bạn là một ván của họ.', aimErr: 0.0016, powErr: 0.044, spinErr: 0.02, lookahead: 2, targets: 5, mc: 6, whim: 0.006, safe: true, hide: 0.26, maxSpin: 0.48, breakSpeed: 7.6, budget: 1900, cue: 'carbon', breakCue: 'phacarbon' },
+    { id: 'vodich', name: 'Vô địch thế giới', desc: 'Gần như không trượt.', aimErr: 0.00065, powErr: 0.024, spinErr: 0.011, lookahead: 2, targets: 6, mc: 7, whim: 0, safe: true, hide: 0.30, maxSpin: 0.48, breakSpeed: 8.0, budget: 2200, cue: 'rong', breakCue: 'phacarbon' }
   ];
   const levelOf = id => LEVELS.find(l => l.id === id) || LEVELS[2];
   const now = () => (globalThis.performance ? performance.now() : Date.now());
@@ -20,6 +21,8 @@
   const pick = (a, r) => a[Math.min(a.length - 1, Math.floor(r() * a.length))];
   function gauss(r) { let u = 0; while (u < 1e-9) u = r(); return clamp(Math.sqrt(-2 * Math.log(u)) * Math.cos(6.283185307 * r()), -2.8, 2.8); }
   function erf(x) { const t = 1 / (1 + 0.3275911 * x); return 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); }
+  const FAST = { k: 0.045, whim: 0.6, v: 2.8 }; // điểm trừ khi đánh ăn cho mỗi m/s vượt quá v: k, cộng thêm theo whim để độ nhìn nhầm không át mất
+  const LUCK = 0.05; // giá trị tối đa của cú thủ mà bi rơi ăn may (được đánh tiếp)
   const SLICE = 4; // ms chạy liền tối đa trước khi nhường luồng
   const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -140,13 +143,56 @@
     return best + (1 - best) * 0.35 * second;
   }
 
+  // Đối thủ có thấy phần nào của một bi hợp lệ không (không thấy: phải kick băng)
+  function seen(T, balls, cx, cz, targets) {
+    for (const b of balls) if (targets.indexOf(b.id) >= 0) {
+      const d = Math.hypot(b.x - cx, b.z - cz), mid = Math.atan2(b.z - cz, b.x - cx), half = Math.asin(Math.min(1, 2 * T.R / d)), D = d - T.R;
+      for (const k of [0, -0.96, 0.96, -0.7, 0.7, -0.35, 0.35]) if (clear(balls, cx, cz, cx + Math.cos(mid + half * k) * D, cz + Math.sin(mid + half * k) * D, b.id, -1, 2 * T.R)) return true;
+    }
+    return false;
+  }
+  // Bi kẹt: không lỗ nào vừa thông đường vào vừa có chỗ cho bi cái đứng sau (dính cụm, bị chắn miệng lỗ, ép băng)
+  function stuck(T, balls, b) {
+    for (const pk of T.pockets) {
+      const s = slack(T, pk, b.x, b.z); if (s.half < 0.004) continue;
+      const cx = b.x - (s.x - b.x) / Math.max(s.d, 0.01) * 0.25, cz = b.z - (s.z - b.z) / Math.max(s.d, 0.01) * 0.25;
+      if (Math.abs(cx) < T.a - T.R && Math.abs(cz) < T.b - T.R && clear(balls, b.x, b.z, s.x, s.z, b.id, -1, 2 * T.R - 0.0005) && clear(balls, b.x, b.z, cx, cz, b.id, -1, 2 * T.R)) return false;
+    }
+    return true;
+  }
+
+  // ---------- tính cách ----------
+  // Tất định theo tên. waggles: số nhịp rung cơ, pace: nhịp độ, chalk: mức chăm xoa lơ (giao diện dùng);
+  // breakSide: bên phá quen, bold: thích tấn công (+) hay thủ (-).
+  function persona(name) {
+    let h = 2166136261; for (const c of String(name == null ? '' : name)) h = Math.imul(h ^ c.codePointAt(0), 16777619);
+    const u = () => { h = (h + 0x6D2B79F5) | 0; let t = Math.imul(h ^ h >>> 15, 1 | h); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    const f = v => Math.round(v * 100) / 100;
+    return Object.freeze({ waggles: 2 + Math.floor(u() * 5), pace: f(0.8 + u() * 0.45), breakSide: u() < 0.5 ? -1 : 1, chalk: f(u()), bold: f(u() * 2 - 1) });
+  }
+  // Chỗ phá quen của từng người trong trận (theo đối tượng ván g). Ba lần phá liền không có bi rơi thì đổi chỗ.
+  // Phá có bi rơi = chính người phá được đánh tiếp ngay cú thứ hai của ván.
+  const HABIT = new WeakMap();
+  function habit(g) {
+    let H = HABIT.get(g); if (!H) HABIT.set(g, H = [null, null]);
+    const m = H[g.turn] || (H[g.turn] = { rack: null, ok: false, dry: 0, move: 0 });
+    if (g.phase !== 'break') { if (g.visits === 1 && g.shots === 1 && m.rack === g.rackNo) m.ok = true; }
+    else if (m.rack !== g.rackNo) {
+      if (m.rack !== null) { m.dry = m.ok ? 0 : m.dry + 1; if (m.dry >= 3) { m.move++; m.dry = 0; } }
+      m.rack = g.rackNo; m.ok = false;
+    }
+    return m.move;
+  }
+
   // ---------- bộ não ----------
   function Brain(world, g, lvl, rng, opts) {
     this.T = world.table; this.g = g; this.gs = JSON.stringify(g.serialize()); this.me = g.turn; this.lvl = lvl; this.rng = rng;
     this.sigma = lvl.aimErr;
+    const o0 = g.players[this.me];
     const o = g.players[1 - this.me]; this.oppSigma = o.ai ? levelOf(o.ai).aimErr : 0.003;
     this.t0 = now(); this.slice = this.t0; this.limit = opts.budget || lvl.budget;
     this.sims = 0; this.onProgress = opts.onProgress;
+    this.who = opts.persona || persona(o0.name); this.bold = opts.persona ? clamp(+opts.persona.bold || 0, -1, 1) : 0; this.move = habit(g);
   }
   Brain.prototype = {
     left() { return this.limit - (now() - this.t0); },
@@ -215,14 +261,30 @@
       return Math.abs(bestE) < 0.02;
     },
 
-    async mc(base, list, n) { // trung bình trên n lần có sai số tay
+    // Cú mạnh hơn mức cần thì mất độ chính xác và khó giữ bi cái: trừ nhẹ, chỉ thắng khi thế bi kế thật sự hơn.
+    // Lúc vừa nhận nhóm (8 bi, bàn mở) thì nghiêng về nhóm ít bi kẹt.
+    potBias(o, r) {
+      let e = -(FAST.k + FAST.whim * this.lvl.whim) * Math.max(0, o.shot.speed - FAST.v);
+      const k = this.open && !r.out.rackOver && r.h.groups && r.h.groups[this.me];
+      if (k) e += this.open[k];
+      return e;
+    },
+    groupBias(base) {
+      if (this.g.game !== '8' || this.g.phase !== 'play' || this.g.groups[this.me] || !this.lvl.lookahead) return null;
+      const L = layout(base), n = { solid: 0, stripe: 0 };
+      for (const b of L) if (b.id !== 8 && stuck(this.T, L, b)) n[B.Rules.groupOf(b.id)]++;
+      const d = clamp(0.06 * (n.stripe - n.solid), -0.12, 0.12);
+      return { solid: d, stripe: -d };
+    },
+
+    async mc(base, list, n, bias) { // trung bình trên n lần có sai số tay; bias(o, r): điểm cộng thêm cho mỗi lần thử
       for (const o of list) {
-        let s = 0, k = 0, made = 0;
+        let s = 0, k = 0, made = 0, legal = 0;
         for (; k < n; k++) {
-          const r = await this.run(base, this.noisy(o.shot), o.call, o.pushOut); s += r.v; if (r.out.stats.made) made++;
+          const r = await this.run(base, this.noisy(o.shot), o.call, o.pushOut); s += r.v + (bias ? bias(o, r) : 0); if (r.out.stats.made) made++; if (!r.out.foul) legal++;
           await this.breathe(); if (this.left() < 0 && k > 0) { k++; break; }
         }
-        o.v = (s + o.v * 0.5) / (k + 0.5); o.made = made / k;
+        o.v = (s + o.v * 0.5) / (k + 0.5); o.made = made / k; o.legal = legal / k;
       }
       return list.sort((a, b) => b.v - a.v);
     },
@@ -230,6 +292,12 @@
     async pots(base, share) { // các cú ăn tốt nhất từ thế này
       const l = this.lvl, c0 = base.getBall(0), h = this.state(), balls = layout(base), res = [], tEnd = this.left() * (1 - share);
       const cands = listPots(this.T, balls, c0.pos.x, c0.pos.z, h.legalTargets(base), h.callable(base), Math.max(this.sigma, 0.0008), l.lookahead > 0);
+      this.open = this.groupBias(base);
+      const bias = l.lookahead ? (o, r) => this.potBias(o, r) : () => 0;
+      if (this.open && cands.length > 1) { // bàn mở: chắc chắn xét cả hai nhóm, mỗi nhóm một cú tốt nhất đứng đầu
+        const k = B.Rules.groupOf(cands[0].ball), i = cands.findIndex(c => c.ball !== 8 && B.Rules.groupOf(c.ball) !== k);
+        if (i > 1 && cands[i].p > cands[0].p * 0.6) cands.splice(1, 0, cands.splice(i, 1)[0]);
+      }
       const spins = [0, -0.22, 0.22, -0.42, 0.42].filter(b => Math.abs(b) <= l.maxSpin), speeds = l.lookahead ? [0.8, 1.2, 1.7, 2.4, 3.3, 4.6] : [1.5, 2.3];
       let used = 0;
       for (const c of cands) {
@@ -243,7 +311,7 @@
             if (!await this.refine(base, c, s, okDir ? 2 : 4)) continue;
             dir = s.dir; okDir = true;
             const call = { ball: c.ball, pocket: c.pocket, safety: false }, r = await this.run(base, s, call);
-            res.push({ shot: s, call, v: r.v + gauss(this.rng) * l.whim, c, made0: r.out.stats.made });
+            res.push({ shot: s, call, v: r.v + bias({ shot: s }, r) + gauss(this.rng) * l.whim, c, made0: r.out.stats.made });
             await this.breathe();
           }
         }
@@ -257,12 +325,12 @@
           if (Math.hypot(s.a, s.b) > 0.49) { const k = 0.49 / Math.hypot(s.a, s.b); s.a *= k; s.b *= k; }
           if (!await this.refine(base, o.c, s, 3)) continue;
           const r = await this.run(base, s, o.call);
-          res.push({ shot: s, call: o.call, v: r.v + gauss(this.rng) * l.whim, c: o.c, made0: r.out.stats.made });
+          res.push({ shot: s, call: o.call, v: r.v + bias({ shot: s }, r) + gauss(this.rng) * l.whim, c: o.c, made0: r.out.stats.made });
           await this.breathe();
         }
         res.sort((a, b) => b.v - a.v);
       }
-      return this.mc(base, res.slice(0, l.lookahead > 1 ? 8 : l.lookahead ? 5 : 3), l.mc);
+      return this.mc(base, res.slice(0, l.lookahead > 1 ? 8 : l.lookahead ? 5 : 3), l.mc, l.lookahead ? bias : null);
     },
 
     async banks(base) { // ăn băng: soi gương lỗ qua băng rồi quét hướng quanh nghiệm hình học
@@ -300,16 +368,35 @@
         const d = Math.hypot(b.x - c0.x, b.z - c0.z), mid = Math.atan2(b.z - c0.z, b.x - c0.x), half = Math.asin(Math.min(1, 2 * R / d));
         for (let i = -9; i <= 9; i++) {
           const dir = mid + half * i / 9.4, D = d - R;
-          if (clear(balls, c0.x, c0.z, c0.x + Math.cos(dir) * D, c0.z + Math.sin(dir) * D, b.id, -1, 2 * R)) arcs.push(dir);
+          if (clear(balls, c0.x, c0.z, c0.x + Math.cos(dir) * D, c0.z + Math.sin(dir) * D, b.id, -1, 2 * R)) arcs.push({ dir, half });
         }
       }
-      const tryShot = async (dir, v, a, b) => {
+      // thưởng khi đối thủ không thấy bi hợp lệ nào; càng xa bi mục tiêu và càng sát băng thì cú gỡ càng khó
+      const hide = (o, q) => {
+        const h2 = q.h; if (!l.hide) return 0;
+        if (h2.turn === this.me && !q.out.foul) return Math.min(0, LUCK - q.v); // bi rơi ăn may không phải mục đích của cú thủ
+        if (q.out.foul || q.out.rackOver || h2.ballInHand || h2.phase !== 'play') return 0;
+        const L = layout(q.w), c = q.w.getBall(0).pos, t = h2.legalTargets(q.w); let far = 9;
+        for (const b of L) if (t.indexOf(b.id) >= 0) far = Math.min(far, Math.hypot(b.x - c.x, b.z - c.z));
+        const tight = Math.min(this.T.a - Math.abs(c.x), this.T.b - Math.abs(c.z)) < 1.6 * R ? 0.12 : 0;
+        return l.hide * ((seen(this.T, L, c.x, c.z, t) ? 0 : 1) + 0.15 * Math.min(1.5, far) + tight);
+      };
+      const tryShot = async (dir, v, a, b, half) => {
         const s = this.mk(base, dir, v, a, b), q = await this.run(base, s, call);
-        res.push({ shot: s, call, v: q.v + gauss(r) * l.whim, c: null, foul: !!q.out.foul, kick: q.out.stats.kick });
+        res.push({ shot: s, call, v: q.v + hide(null, q) + gauss(r) * l.whim, half, c: null, foul: !!q.out.foul, kick: q.out.stats.kick });
         await this.breathe();
       };
-      if (arcs.length) for (let i = 0; i < n && this.left() > this.limit * 0.12; i++)
-        await tryShot(pick(arcs, r), pick([0.45, 0.7, 1, 1.4, 1.9, 2.6, 3.4], r), pick([0, 0, 0, -0.25, 0.25], r), pick([0, -0.3, 0.3], r));
+      // dò rộng, rồi (trình biết thủ) chỉnh dần quanh các cú tốt nhất: độ dày, lực, xoáy
+      const wide = l.hide ? Math.round(n * 0.5) : n;
+      if (arcs.length) for (let i = 0; i < wide && this.left() > this.limit * 0.12; i++) {
+        const q = pick(arcs, r);
+        await tryShot(q.dir, pick([0.45, 0.7, 1, 1.4, 1.9, 2.6, 3.4], r), pick([0, 0, 0, -0.25, 0.25], r), pick([0, -0.3, 0.3], r), q.half);
+      }
+      if (arcs.length && l.hide) for (let i = 0; i < n - wide && this.left() > this.limit * 0.12; i++) {
+        if (i % 12 === 0) res.sort((a, b) => b.v - a.v);
+        const o = res[i % Math.min(res.length, 6)].shot, h = res[i % Math.min(res.length, 6)].half, e = i < (n - wide) / 2 ? 1 : 0.5;
+        await tryShot(o.dir + gauss(r) * h * 0.12 * e, clamp(o.speed * (1 + gauss(r) * 0.18 * e), 0.3, 5), clamp(o.a + gauss(r) * 0.12 * e, -0.35, 0.35), clamp(o.b + gauss(r) * 0.12 * e, -0.4, 0.4), h);
+      }
       if (!res.some(o => !o.foul && o.v > -0.75)) { // quét kick cả vòng bàn
         const off = r() * 0.1, N = 150;
         for (let i = 0; i < N && this.left() > this.limit * 0.10; i++) await tryShot(off + ((i * 97) % N) * 2 * Math.PI / N, i % 3 ? 2.6 : 3.8, 0, 0);
@@ -317,7 +404,7 @@
         for (const o of ok) for (const dd of [-0.012, -0.005, 0.005, 0.012]) if (this.left() > this.limit * 0.05) await tryShot(o.shot.dir + dd, o.shot.speed, 0, 0);
       }
       res.sort((a, b) => b.v - a.v);
-      return this.mc(base, res.slice(0, 6), Math.max(2, l.mc));
+      return this.mc(base, res.slice(0, 4 + 2 * l.lookahead), l.lookahead > 1 ? l.mc + 2 : Math.max(2, l.mc + 1), l.hide ? hide : null);
     },
 
     // Các chỗ đặt bi cái đáng thử, tốt trước
@@ -351,13 +438,16 @@
     async breakShot(world) {
       const T = this.T, l = this.lvl, R = T.R, res = [], smart = l.lookahead > 0;
       const apex = world.balls.filter(b => b.id !== 0 && isActive(b)).reduce((m, b) => b.pos.x < m.pos.x ? b : m);
-      const side = Math.min(0.45, T.b - 0.1); // 9/10 bi: phá lệch gần băng bên ăn bi nhiều hơn hẳn phá giữa
-      const zs = smart ? (this.g.game === '8' ? [0, 0.12, -0.12, 0.3, -0.3, side, -side] : [side, -side, side * 0.85, -side * 0.85, 0.25, -0.25]) : [(this.rng() - 0.5) * 0.3];
+      // Chỗ phá quen: bên và độ lệch theo tính cách, phá mãi không có bi rơi mới đổi (bên kia trước, rồi độ lệch khác).
+      // 9 bi: phá sát băng bên ăn bi nhiều hơn hẳn phá giữa (72% so với 40%); 10 bi: sát băng và gần giữa ngang nhau.
+      const mags = !smart ? [0.05, 0.12] : this.g.game === '8' ? [0.12, 0.3, 0.02] : this.g.game === '10' ? [Math.min(0.45, T.b - 0.1), 0.12, 0.25] : [Math.min(0.45, T.b - 0.1), Math.min(0.43, T.b - 0.12), 0.38];
+      const first = this.who.pace < 1 ? 0 : 1, sd = (this.who.breakSide < 0 ? -1 : 1) * (this.move % 2 ? -1 : 1), z0 = sd * mags[(first + (this.move >> 1)) % mags.length];
+      const zs = [z0, z0 * 0.85, 0]; // hai chỗ sau chỉ dùng khi chỗ quen không đặt được bi
       let place = null;
       for (const z of zs) {
-        const x = T.headX - 0.03; if (!world.canPlace(0, x, z)) continue;
+        const x = T.headX - 0.03; if (res.length || !world.canPlace(0, x, z)) continue;
         const pos = { x, z }, base = this.rerack(world, pos);
-        for (const off of smart && this.g.game === '8' ? [0, 0.35] : [0]) for (const b of smart ? [0, 0.12, -0.15] : [0]) for (const k of smart ? [1, 0.86] : [1]) {
+        for (const off of smart && this.g.game === '8' ? [0, 0.35] : [0]) for (const b of smart ? [0, 0.12, -0.15] : [0]) for (const k of smart ? [1, 0.86] : [1]) for (let rep = smart ? 5 : 1; rep--;) {
           if (this.left() < this.limit * 0.45 && res.length) break;
           const dx = apex.pos.x - x, dz = apex.pos.z - z, D = Math.hypot(dx, dz), s = this.mk(base, Math.atan2(dz, dx) + Math.asin(off * 2 * R / D), l.breakSpeed * k, 0, b, true);
           const r = await this.run(this.rerack(world, pos), this.noisy(s), null); res.push({ shot: s, call: null, v: r.v, pos });
@@ -369,7 +459,7 @@
       for (const o of top) { let s = o.v * 0.3, k = 0; for (; k < 6 && this.left() > 0 && smart; k++) { s += (await this.run(this.rerack(world, o.pos), this.noisy(o.shot), null)).v; await this.breathe(); } o.v = s / (k + 0.3); }
       top.sort((a, b) => b.v - a.v);
       place = top[0].pos;
-      return { shot: top[0].shot, call: null, pushOut: false, placeCue: place, desc: 'Phá bi' };
+      return { shot: top[0].shot, call: null, pushOut: false, placeCue: place, desc: 'Phá bi', ease: 0.6 };
     },
 
     // Đẩy bi: để lại thế lưng chừng, ai nhận cũng không ngon
@@ -415,6 +505,13 @@
       call: g.needsCall ? { ball: null, pocket: null, safety: true } : null, pushOut: false, placeCue: place, desc: g.phase === 'break' ? 'Phá bi' : 'Đánh thủ' };
   }
 
+  // Xác suất thành công ước tính của cú đã chọn (0..1), giao diện dùng để định thời gian nghĩ.
+  // Ăn/bank: tỉ lệ ăn khi thử có sai số tay, pha với xác suất hình học. Thủ: 0,3–0,7; kick: 0–0,4 theo tỉ lệ hợp lệ.
+  function easeOf(o) {
+    if (o.c) return clamp(o.c.p === undefined ? o.made : 0.6 * o.made + 0.4 * o.c.p, 0, 1);
+    return o.kick ? 0.4 * o.legal : 0.3 + 0.4 * o.legal;
+  }
+
   async function plan(br, world, g, lvl) {
     if (g.phase === 'break') return br.breakShot(world);
     const T = br.T; let bases = [];
@@ -429,17 +526,17 @@
       if (L.length && (!best || L[0].v > best.v)) best = Object.assign({ base: b }, L[0]);
     }
     const base = (best ? best.base : bases[0]);
-    const low = lvl.safe ? 0.28 : -0.05;
+    const low = (lvl.safe ? 0.28 : -0.05) - 0.05 * br.bold; // người thích tấn công ít nghĩ tới thủ hơn
     if (!best || best.v < low) {
-      if (g.canPushOut && lvl.lookahead > 0 && (!best || best.v < 0)) { const p = await br.push(world); if (p) return { shot: p.shot, call: null, pushOut: true, placeCue: null, desc: 'Đẩy bi (push-out)' }; }
+      if (g.canPushOut && lvl.lookahead > 0 && (!best || best.v < 0)) { const p = await br.push(world); if (p) return { shot: p.shot, call: null, pushOut: true, placeCue: null, desc: 'Đẩy bi (push-out)', ease: 0.5 }; }
       if (lvl.lookahead > 0 || !best) { const k = await br.banks(base.w); if (k.length && (!best || k[0].v > best.v)) best = Object.assign({ base }, k[0]); }
-      if (lvl.safe || !best) { const s = await br.safeties(base.w, lvl.safe ? 60 + 50 * lvl.lookahead : 25); if (s.length && (!best || s[0].v > best.v)) best = Object.assign({ base }, s[0]); }
+      if (lvl.safe || !best) { const s = await br.safeties(base.w, lvl.safe ? 60 + 50 * lvl.lookahead : 25); if (s.length && (!best || s[0].v > best.v + 0.03 * br.bold)) best = Object.assign({ base }, s[0]); }
     }
     if (!best) return null;
-    return { shot: best.shot, call: best.call && !g.needsCall ? (best.call.safety ? null : best.call) : best.call, pushOut: false, placeCue: base.pos, desc: describe(T, best), value: best.v };
+    return { shot: best.shot, call: best.call && !g.needsCall ? (best.call.safety ? null : best.call) : best.call, pushOut: false, placeCue: base.pos, desc: describe(T, best), value: best.v, ease: easeOf(best) };
   }
 
-  // opts: { rng, onProgress, budget: ms, exact: true = không thêm sai số tay }
+  // opts: { rng, onProgress, budget: ms, exact: true = không thêm sai số tay, persona: B.AI.persona(tên) }
   async function think(world, g, levelId, opts) {
     opts = opts || {};
     const lvl = levelOf(levelId), rng = opts.rng || Math.random, t0 = now();
@@ -451,6 +548,7 @@
       const n = Brain.prototype.noisy.call({ lvl, rng }, res.shot); res.shot = n;
     }
     res.shot.seed = Math.floor(rng() * 1e9);
+    if (!(res.ease >= 0)) res.ease = 0.3;
     res.stats = { ms: now() - t0, sims: br ? br.sims : 0 };
     return res;
   }
@@ -480,5 +578,5 @@
     return !listPots(world.table, balls, c.pos.x, c.pos.z, t, t, CLEAR.sigma, false).some(q => q.p >= CLEAR.p);
   }
 
-  B.AI = { agreeRerack, LEVELS, levelOf, think, decide, minElev, listPots, fallback };
+  B.AI = { persona, agreeRerack, LEVELS, levelOf, think, decide, minElev, listPots, fallback };
 })(globalThis.Bida = globalThis.Bida || {});

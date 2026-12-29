@@ -97,6 +97,28 @@ function runAll(jobs) {
     assert(at(open, { ballInHand: 'anywhere' }) && !at(open, { ballInHand: 'anywhere', turn: 1 }));
   }
 
+  { // Tính cách: đóng băng, tất định theo tên, đúng khoảng
+    const N = Array.from({ length: 200 }, (_, i) => 'Tay cơ ' + i), P = N.map(B.AI.persona); assert.deepEqual(P, N.map(B.AI.persona));
+    for (const p of P) assert(Object.isFrozen(p) && Number.isInteger(p.waggles) && p.waggles >= 2 && p.waggles <= 6 && p.pace >= 0.8 && p.pace <= 1.25 && Math.abs(p.breakSide) === 1 && p.chalk >= 0 && p.chalk <= 1 && Math.abs(p.bold) <= 1);
+    assert.equal(new Set(P.map(p => p.waggles)).size, 5); const left = P.filter(p => p.breakSide < 0).length; assert(left > 70 && left < 130); B.AI.persona(); B.AI.persona(null);
+  }
+  { // Chỗ phá: giữ nguyên, chỉ đổi sau ba lần phá liền không có bi rơi; theo bên của persona
+    const w9 = B.Physics.createWorld({ table: T }), g = B.Rules.create('9', { players: [{ name: 'A', ai: 'kha' }, { name: 'B', ai: 'kha' }], raceTo: 99, breaker: 0 }), me = B.AI.persona('A');
+    const at = async (rack, potted, o) => { g.rackNo = rack; g.phase = 'break'; g.turn = 0; g.ballInHand = 'kitchen'; g.shots = 0; g.visits = 1; w9.setBalls(B.Rules.rack('9', T, rngOf(rack))); const r = await B.AI.think(w9, g, 'kha', Object.assign({ rng: rngOf(rack), budget: 60 }, o)); assert(r.ease >= 0 && r.ease <= 1);
+      if (potted) { g.phase = 'play'; g.ballInHand = null; g.shots = 1; await B.AI.think(w9, g, 'kha', { rng: rngOf(1), budget: 20 }); } return r.placeCue.z; };
+    const z = []; for (let i = 1; i <= 7; i++) z.push(await at(i, i === 2)); assert.equal(Math.sign(z[0]), me.breakSide); assert(z.slice(0, 5).every(v => v === z[0]), 'đổi chỗ phá quá sớm ' + z); assert(z[5] === -z[0] && z[6] === z[5], 'phải đổi bên sau 3 lần phá hụt ' + z);
+    for (const s of [-1, 1]) assert.equal(Math.sign(await B.AI.think(w9, B.Rules.create('9', { raceTo: 1 }), 'tap', { rng: rngOf(3), persona: { breakSide: s, pace: 1, bold: 0 } }).then(r => r.placeCue.z)), s);
+  }
+  { // Tất định theo hạt giống; cú gần dễ không đánh mạnh vô ích; chọn nhóm ít bi kẹt; mọi kết quả đều có ease
+    wr.setBalls([{ id: 0, x: 0.3, z: 0.1 }, { id: 1, x: 0.8, z: 0.35 }, { id: 9, x: -0.6, z: -0.2 }]); const two = []; for (let i = 0; i < 2; i++) { const r = await B.AI.think(wr, G('9'), 'quocgia', { rng: rngOf(4), budget: 60000 }); assert(r.ease > 0.6 && r.ease <= 1); two.push(r.shot); } assert.deepEqual(two[0], two[1]);
+    let fast = 0, right = 0; const K = 12;
+    for (let i = 0; i < K; i++) { const u = rngOf(50 + i); wr.setBalls([{ id: 0, x: 0.3 + 0.2 * u(), z: 0.05 + 0.1 * u() }, { id: 1, x: 0.85, z: 0.3 + 0.1 * u() }, { id: 2, x: -0.8 * u(), z: 0.4 * u() - 0.3 }, { id: 9, x: 0.9 * u() - 0.9, z: 0.5 }]); if ((await B.AI.think(wr, G('9'), 'kha', { rng: u, exact: true })).shot.speed > 4) fast++; }
+    // hai bi dễ đối xứng, nhóm trơn (1–7) có bốn bi dính cụm sát băng
+    const lay = f => [{ id: 0, x: 0.35, z: 0 }, { id: f(1), x: 0.9, z: 0.35 }, { id: f(9), x: 0.9, z: -0.35 }, { id: 8, x: -0.3, z: 0.1 }].concat([2, 3, 4, 5].map((id, i) => ({ id: f(id), x: -0.7 + 0.0573 * i, z: 0.604 })), [10, 11, 12, 13].map((id, i) => ({ id: f(id), x: -0.9 + 0.35 * i, z: -0.2 - 0.1 * (i % 2) })));
+    for (let i = 0; i < K; i++) { const flip = i % 2, f = id => flip ? (id < 8 ? id + 8 : id - 8) : id; wr.setBalls(lay(id => id === 8 || id === 0 ? id : f(id))); const g = G('8', { groups: [null, null], needsCall: true }), r = await B.AI.think(wr, g, 'quocgia', { rng: rngOf(i) }); if (r.call && r.call.ball && (r.call.ball > 8) === !flip) right++; }
+    console.log('cú dễ đánh quá mạnh ' + fast + '/' + K + ', chọn nhóm thoáng ' + right + '/' + K); assert(fast <= 3 && right >= 10);
+  }
+
   // Dự phòng khi vật lý lỗi
   const bad = B.Physics.createWorld({ table: T }); bad.setBalls([{ id: 0, x: 0, z: 0 }, { id: 9, x: 0.5, z: 0 }]); bad.clone = () => { throw new Error('giả lỗi'); }; const warn = console.warn; console.warn = () => {};
   okShot(await B.AI.think(bad, G('9'), 'tap')); console.warn = warn;
