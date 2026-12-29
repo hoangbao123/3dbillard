@@ -17,7 +17,7 @@
   let scene, canvas, panelNow = null, shopTab = 'cue', profile, quick;
 
   // ---------- hồ sơ, lưu ----------
-  const DEF_SET = { volume: .7, quality: 'medium', sens: 1, push: 1, view: 'tp', assist: 'full', stroke: 'set', haptic: 1, slowmo: 0, ambience: 0 };
+  const DEF_SET = { volume: .7, quality: 'medium', sens: 1, push: 1, view: 'tp', assist: 'full', stroke: 'set', haptic: 1, slowmo: 0, ambience: 0, realHand: 0 };
   const RAIL = { slow: { eCushion: .92 }, std: {}, live: { eCushion: .99, eCushionV: .02 } }; // độ nảy của cao su băng, ghi đè mặc định của vật lý
   const newWorld = cfg => B.Physics.createWorld({ table: S.table, cloth: cfg.cloth || 'fast', params: RAIL[cfg.rail] || {} });
   // Trình duyệt chặn bộ nhớ thì nói thật: UI.noSave đổi lời ở menu, Cài đặt, hộp Rời bàn, Thế bi.
@@ -260,7 +260,7 @@
     const o = {}, C = Object.keys(B.Physics.CLOTHS || { fast: 1, medium: 1, slow: 1 }), T = B.Table, lv = B.AI.LEVELS.map(l => l.id), str = (v, n) => typeof v === 'string' ? v.slice(0, n) : undefined, one = (v, L) => L.includes(v) ? v : undefined, num = (v, a, b) => Number.isFinite(v) ? clamp(v, a, b) : Number.isFinite(parseFloat(v)) && typeof v === 'string' ? clamp(parseFloat(v), a, b) : undefined; if (!isO(s)) return o;
     const put = (d, k, v) => { if (v !== undefined) d[k] = v; }, A = ['full', 'short', 'none'], cl = ['fast', 'medium', 'slow'].filter(x => C.includes(x) || !B.Physics.CLOTHS), rl = Object.keys(RAIL);
     put(o, 'volume', num(s.volume, 0, 1)); put(o, 'sens', num(s.sens, .3, 2.5)); put(o, 'push', num(s.push, .4, 2.5)); put(o, 'quality', one(s.quality, ['low', 'medium', 'high'])); put(o, 'view', one(s.view, UI.VIEWS.map(v => v[0]))); put(o, 'assist', one(s.assist, A)); put(o, 'stroke', one(s.stroke, ['set', 'pull']));
-    for (const k of ['haptic', 'slowmo', 'ambience', 'slowPick', 'shortHint']) if (s[k] != null) o[k] = +s[k] ? 1 : 0;
+    for (const k of ['haptic', 'slowmo', 'ambience', 'slowPick', 'shortHint', 'realHand']) if (s[k] != null) o[k] = +s[k] ? 1 : 0;
     if (s.tut === 'off') o.tut = 'off'; else if (isO(s.tut)) { o.tut = {}; for (const k of TUT) if (s.tut[k]) o.tut[k] = 1; }
     if (isO(s.plan)) { o.plan = {}; put(o.plan, 'play', num(s.plan.play, .02, 1)); put(o.plan, 'brk', num(s.plan.brk, .02, 1)); }
     if (isO(s.free)) { o.free = {}; put(o.free, 'cloth', one(s.free.cloth, cl)); put(o.free, 'rail', one(s.free.rail, rl)); }
@@ -270,12 +270,16 @@
   }
   // Trả về { p, f, t, skip } hoặc { err: câu giải thích }
   function decodeProfile(txt) {
-    const s = String(txt || '').replace(/\s+/g, ''), bad = { err: 'Mã không đúng hoặc bị thiếu. Hãy chép lại nguyên cả mã, bắt đầu bằng ' + BK + '.' }; if (!s) return { err: 'Hãy dán mã sao lưu vào ô trên.' };
-    if (/^BIDA1-/.test(s)) return { err: 'Đây là mã thế bi, không phải mã hồ sơ. Mã thế bi mở trong Bàn tự do.' };
-    if (/^BIDAHS\d+-/.test(s) && !s.startsWith(BK)) return { err: 'Mã này tạo từ bản game mới hơn. Hãy tải lại trang để lấy bản mới rồi thử lại.' };
-    const m = /^BIDAHS1-([\w-]+)\.([0-9a-z]+)$/.exec(s); if (!m || s.length > 4e5 || sig(m[1]).toString(36) !== m[2]) return bad;
-    let o; try { o = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))))); } catch (e) { return bad; }
-    if (!isO(o) || !isO(o.p)) return bad; if (!(o.v <= BKV)) return { err: 'Mã này tạo từ bản game mới hơn. Hãy tải lại trang để lấy bản mới rồi thử lại.' };
+    // Tin nhắn, thư, ghi chú hay chèn ký tự ẩn, dấu trích dẫn, xuống dòng và lời kèm: bỏ hết rồi tìm mã ở giữa. Biết trước tổng kiểm nên chữ dính sát sau mã không lẫn vào được.
+    const s = String(txt || '').replace(/[\s\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe0f\ufeff>]+/g, ''), bad = { err: 'Mã không đúng hoặc bị thiếu. Hãy chép lại nguyên cả mã, bắt đầu bằng ' + BK + '.' }, late = { err: 'Mã này tạo từ bản game mới hơn. Hãy tải lại trang để lấy bản mới rồi thử lại.' }; if (!s) return { err: 'Hãy dán mã sao lưu vào ô trên.' };
+    let m = null, cut = false, newer = false; if (s.length > 1e6) return bad;
+    for (const h of s.matchAll(/BIDAHS\d+-/g)) { // mỗi chỗ mở đầu xét riêng: mã hỏng đứng trước không nuốt mã tốt đứng sau
+      const x = /^BIDAHS(\d+)-(?:([\w-]+)(?:\.([0-9a-z]*))?)?/.exec(s.slice(h.index)); if (x[1] !== '1') { newer = true; continue; } const c = x[2] ? sig(x[2]).toString(36) : '', t = x[3] || '';
+      if (c && t.startsWith(c)) { m = x; break; } if (!t || c.startsWith(t)) cut = true;
+    }
+    if (!m) return cut ? { err: 'Mã bị cắt phần cuối. Nếu tin nhắn bị tách, hãy dán nối các phần.' } : newer ? late : /BIDA1-/.test(s) ? { err: 'Đây là mã thế bi, không phải mã hồ sơ. Mã thế bi mở trong Bàn tự do.' } : bad;
+    let o; try { o = JSON.parse(decodeURIComponent(escape(atob(m[2].replace(/-/g, '+').replace(/_/g, '/'))))); } catch (e) { return bad; }
+    if (!isO(o) || !isO(o.p)) return bad; if (!(o.v <= BKV)) return late;
     const q = o.p, lim = (v, hi) => Number.isFinite(v) && v >= 0 && v <= hi; if (!lim(q.coins, 1e9) || !lim(q.xp, 1e9)) return { err: 'Số xu hoặc điểm kinh nghiệm trong mã không hợp lệ, nên không khôi phục.' };
     let p; try {
       const F = B.Career.fresh(), z = JSON.parse(JSON.stringify(q)); for (const k of ['tour', 'lastTour']) if (isO(z[k]) && Array.isArray(z[k].players)) z[k].players = z[k].players.map(w => isO(w) && typeof w.name === 'string' ? Object.assign({ name: w.name.slice(0, 40), level: w.level }, w.me ? { me: true } : {}) : w);
@@ -295,9 +299,9 @@
     if (a === 'bkCopy') { const e = $('bkCode'); if (e) say(await copyFrom(e) ? 'Đã sao chép mã. Hãy dán vào ghi chú hoặc tin nhắn cho chính mình.' : 'Trình duyệt chặn sao chép. Mã đã được bôi đen, hãy tự chép.'); return; }
     if (a === 'bkFile') { const e = $('bkCode'); if (!e) return; try { const u = URL.createObjectURL(new Blob([e.value], { type: 'text/plain' })), l = document.createElement('a'), d = new Date(), z = n => String(n).padStart(2, '0'); l.href = u; l.download = `bida3d-sao-luu-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}.txt`; document.body.append(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 10000); say('Đã gửi tệp cho trình duyệt. Nếu không thấy tệp, hãy dùng Sao chép mã.'); } catch (x) { say('Không tạo được tệp. Hãy dùng Sao chép mã.'); } return; }
     if (a === 'restore') { bk = null; UI.dialog({ title: 'Khôi phục hồ sơ', html: UI.restoreHtml(), esc: 'no', buttons: [{ id: 'no', label: 'Đóng' }] }); const e = $('bkIn'), f = $('bkPick'), clear = () => { bk = null; $('bkPrev').hidden = true; say(''); }; e.oninput = clear; e.focus({ preventScroll: true }); f.onchange = async () => { const x = f.files && f.files[0]; f.value = ''; if (!x) return; clear(); if (x.size > 4e5) return say('Tệp quá lớn, không phải tệp sao lưu.'); try { e.value = await x.text(); backupAct('bkCheck'); } catch (y) { say('Không đọc được tệp.'); } }; return; }
-    if (a === 'bkCheck') { const e = $('bkIn'); if (!e) return; const r = decodeProfile(e.value); bk = r.err ? null : r; $('bkPrev').hidden = !bk; if (!bk) return say(r.err); say(r.skip ? `Bỏ qua ${r.skip} cây cơ mà game không có.` : ''); UI.restorePreview(profile, r.p, r.t); $('bkOk').scrollIntoView({ block: 'nearest' }); return; }
+    if (a === 'bkCheck') { const e = $('bkIn'); if (!e) return; const r = decodeProfile(e.value); bk = r.err ? null : r; $('bkPrev').hidden = !bk; if (!bk) return say(r.err); say(r.skip ? `Bỏ qua ${r.skip} cây cơ mà game không có.` : ''); UI.restorePreview(profile, r.p, r.t, ['quick', 'tour'].filter(k => S.saves[k]).map(k => { const g = S.saves[k].g; return `${k === 'tour' ? 'trận giải' : 'ván chơi nhanh'} ${g.players[0].name} gặp ${g.players[1].name}, tỉ số ${g.score.join('–')}`; })); $('bkOk').scrollIntoView({ block: 'nearest' }); return; }
     if (a === 'bkApply') {
-      if (!bk || S.screen === 'game') return; const r = bk; bk = null; setProfile(r.p); S.saves = { quick: S.saves.quick, tour: null }; S.pickCue = null; S.free = r.f; saveMatches(); put(FREE, r.f && JSON.stringify(r.f)); const ok = saveProfile(); scene.setTheme(theme()); try { setQuality(profile.settings.quality); B.Audio.setVolume(profile.settings.volume); B.Audio.ambience(!!+profile.settings.ambience); } catch (e) { /* */ } openPanel(panelNow);
+      if (!bk || S.screen === 'game') return; const r = bk; bk = null; setProfile(r.p); S.saves = { quick: null, tour: null }; S.pickCue = null; S.free = r.f; saveMatches(); put(FREE, r.f && JSON.stringify(r.f)); const ok = saveProfile(); scene.setTheme(theme()); try { setQuality(profile.settings.quality); B.Audio.setVolume(profile.settings.volume); B.Audio.ambience(!!+profile.settings.ambience); } catch (e) { /* */ } openPanel(panelNow);
       return void UI.dialog({ title: 'Đã khôi phục', html: `<p>${ok ? 'Hồ sơ đã lấy lại và lưu trong trình duyệt này.' : 'Hồ sơ đã lấy lại, nhưng trình duyệt này không cho lưu nên đóng trang là mất.'}</p>`, esc: 'ok', buttons: [{ id: 'ok', label: 'Đã hiểu', kind: 'pri' }] });
     }
   }
@@ -332,7 +336,7 @@
     if (isAI()) aiTurn(); else beginAim();
   }
   const coarse = () => matchMedia('(pointer: coarse)').matches;
-  function hud() {
+  function hud() { document.body.classList.toggle('realhand', !!+profile.settings.realHand);
     const c = profile.coins;
     if (S.drill) return UI.hud({ task: { name: S.drill.name, desc: S.drill.desc, stars: profile.drills[S.drill.id] || 0 }, coins: c });
     if (S.lesson) return UI.hud({ task: { name: T.get(S.lesson.id).name, desc: 'Cú trong bài, đặt sẵn trên bàn. Đổi hướng, lực, xoáy tuỳ ý rồi so với hình.' }, coins: c });
@@ -478,6 +482,34 @@
     S.pred = p; showPower(); shortHint(); scene.updateAim(p, { show: S.assist });
     UI.setDir(S.aim.dir); UI.setElev(Math.round(S.aim.elev / DEG), effElev() / DEG); autoCall(); corner(); S.predMs = performance.now() - t0; S.predN = (S.predN || 0) + 1;
   }
+  // Quãng lăn: bi cái đặt ở vạch đầu bàn, đánh dọc bàn với đúng lực, xoáy, độ nâng, cơ, nỉ và băng đang có, không lỗ và không bi khác. Một lượt = một chiều dài bàn.
+  // Chạy bằng chính lõi vật lý, mỗi khung hình chỉ 3 ms, kết quả nhớ theo từng phần trăm lực. Mốc 5% tính sẵn nên kéo lực là có số ngay, dừng tay thì có số đúng từng phần trăm.
+  const RL = { key: '', wk: '', W: null, pts: new Map(), job: null, chg: -1, done: false, val: null };
+  function lapWorld(cfg) {
+    const T = S.table, a = T.a, b = T.b, seg = (x1, z1, x2, z2, nx, nz, i) => ({ x1, z1, x2, z2, len: Math.hypot(x2 - x1, z2 - z1), nx, nz, cushion: i, kind: 'rail' }), o = .1;
+    const w = B.Physics.createWorld({ table: Object.assign({}, T, { pockets: [], segments: [seg(a, -b - o, a, b + o, -1, 0, 0), seg(-a, -b - o, -a, b + o, 1, 0, 1), seg(-a - o, b, a + o, b, 0, -1, 2), seg(-a - o, -b, a + o, -b, 0, 1, 3)] }), cloth: cfg.cloth || 'fast', params: RAIL[cfg.rail] || {} });
+    w.setBalls([{ id: 0, x: -a / 2, z: 0 }]); return w;
+  }
+  function lapStart(shot) { const w = RL.W.clone(); w.strike(shot); w.drainEvents(); const p = w.getBall(0).pos; return { w, x: p.x, z: p.z, d: 0, t: 0 }; }
+  function lapRun(j, ms) { // true: xong
+    const w = j.w, b = w.getBall(0), t0 = performance.now(); for (let n = 1; ; n++) { if (!live(b) || !w.isMoving() || onlySpin(w) || j.t > 90) return true; w.step(1 / 120); j.t += 1 / 120; j.d += Math.hypot(b.pos.x - j.x, b.pos.z - j.z); j.x = b.pos.x; j.z = b.pos.z; if (n % 8 === 0 && performance.now() - t0 > ms) return false; }
+  }
+  function stepLaps(ms) {
+    if (S.phase !== 'aim' || S.replay || S.screen !== 'game') { if (RL.val != null) { RL.val = null; RL.chg = -1; UI.setLaps(null); } return; }
+    if (RL.chg === S.chg && RL.done) return;
+    const p = S.drag != null ? S.drag : S.aim.power;
+    if (RL.chg !== S.chg) {
+      RL.chg = S.chg; const s = barShot(Math.max(p, .001)), c = s.cue || {}, r = v => Math.round((v || 0) * 100) / 100, el = Math.round((s.elev || 0) / DEG * 2) / 2 * DEG, wk = [S.table.a, S.cfg && S.cfg.cloth, S.cfg && S.cfg.rail].join(); RL.slip = slip(s);
+      if (wk !== RL.wk) { RL.wk = wk; RL.key = ''; RL.W = lapWorld(S.cfg || {}); } const key = [r(s.a), r(s.b), el, c.mass, c.eff, c.squirt].join();
+      if (key !== RL.key) { RL.key = key; RL.pts = new Map(); RL.job = null; RL.shot = { dir: 0, a: r(s.a), b: r(s.b), elev: el, cue: s.cue, chalk: 1 }; }
+    }
+    const P = RL.pts, u = clamp(p, 0, 1) * 100, lo = Math.floor(u + 1e-6), hi = Math.min(100, Math.ceil(u - 1e-6)), g0 = Math.floor(lo / 5) * 5, g1 = Math.min(100, g0 + 5);
+    let q = !P.has(lo) ? lo : !P.has(hi) ? hi : -1; if (q < 0) for (let k = 0; k <= 100 && q < 0; k += 5) for (const g of [g0 - k, g1 + k]) if (g >= 0 && g <= 100 && !P.has(g)) { q = g; break; }
+    RL.done = q < 0;
+    if (q >= 0) { if (!RL.job || RL.job.q !== q && RL.job.t < .5) { RL.job = lapStart(Object.assign({ speed: speedOf(Math.max(q / 100, 1e-6)) }, RL.shot)); RL.job.q = q; } if (lapRun(RL.job, ms || 3)) { P.set(RL.job.q, RL.job.d / (2 * S.table.a)); RL.job = null; } }
+    const mix = (a, b) => P.has(a) && P.has(b) ? P.get(a) + (a === b ? 0 : (P.get(b) - P.get(a)) * (u - a) / (b - a)) : null; let v = mix(lo, hi); if (v == null) v = mix(g0, g1);
+    if (RL.slip || p <= 0) { RL.val = null; UI.setLaps(null); } else if (v != null && v !== RL.val) { RL.val = v; UI.setLaps(v); }
+  }
   // Tay đã ngừng chỉnh 0,2 giây: vẽ hết đường bi cái và vùng dừng khi lực sai lệch ±5%. Mỗi khung chỉ chạy một phép thử để không giật.
   let zoneM = null;
   function stepZone(t) {
@@ -597,10 +629,10 @@
   const showPower = () => { if (S.replay) return; const p = S.drag != null ? S.drag : S.aim.power, s = barShot(p); UI.setPower(S.aim.power, S.drag, p > 0 ? ballSpeed(s) : 0, p > 0 && slip(s)); };
   const idlePull = () => profile.settings.stroke === 'set' ? .015 + S.aim.power * .1 : 0;
   // Lực dự định: nhớ riêng cho cú phá và cú thường
-  function setPower(p) { S.aim.power = clamp(p, .02, 1); S.plan[S.brk ? 'brk' : 'play'] = S.aim.power; if (!S.suggest) { tutDone('power'); keepPlan(); } showPower(); changed(); }
+  function setPower(p) { S.aim.power = clamp(p, .02, 1); S.plan[S.brk ? 'brk' : 'play'] = S.aim.power; if (!S.suggest) { tutDone('power'); keepPlan(); } UI.adjusting(); showPower(); changed(); }
   // Lực đã đặt được nhớ cùng Cài đặt, tải lại trang vẫn còn. Lực của Cú mẫu thì không nhớ.
   let planT = 0; const savePlan = () => { clearTimeout(planT); planT = 0; profile.settings.plan = { play: S.plan.play, brk: S.plan.brk }; saveProfile(); }, keepPlan = () => { if (S.ownAim) return; clearTimeout(planT); planT = setTimeout(savePlan, 300); };
-  function setDrag(p) { S.drag = p; S.pull = p == null ? 0 : .02 + p * .3; showPower(); changed(); }
+  function setDrag(p) { S.drag = p; S.pull = p == null ? 0 : .02 + p * .3; UI.adjusting(p != null); showPower(); changed(); }
   // Giữ để nhìn cả bàn từ trên, thả ra về đúng góc cũ. Trong lúc giữ, ai đổi góc máy thì để dành tới khi thả.
   const PEEK_T = .25; // giây, vào ra nhanh hơn đổi góc thường
   function camMode(m) { if (S.peek) S.peek.to = m; else scene.camera.setMode(m); }
@@ -613,15 +645,24 @@
   function chalk() { if (S.phase !== 'aim') return; S.chalk[me()] = 1; refreshCtl(); UI.status('Đã xoa lơ.', '', 1200); changed(); }
 
   // ---------- đánh ----------
+  // Tay thật: lực và hướng lệch ngẫu nhiên theo phân phối chuẩn, cắt ở 2,5 lần độ lệch chuẩn. Đánh càng mạnh tay càng khó giữ: lực 0% lệch 2% và 0,1°, lực 100% lệch 3% và 0,15°.
+  // Độ lệch nằm ngay trong cú đánh (S.shot) nên Xem lại, Đánh lại, tải lại trang giữa cú và phân tích đều dùng đúng cú thật.
+  const handOn = () => !!+profile.settings.realHand && !isAI(), gauss = () => clamp(Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(TAU * Math.random()), -2.5, 2.5) || 0, handSd = p => { const k = 1 + .5 * p; return { p: .02 * k, dir: .1 * DEG * k }; };
+  function shake(s, p) {
+    S.hand = null; if (!handOn()) return s; const d = handSd(p), q = clamp(p * (1 + d.p * gauss()), .001, 1), dd = d.dir * gauss(); S.hand = { p, q, dd };
+    return Object.assign({}, s, { speed: p > 0 ? s.speed * speedOf(q) / speedOf(p) : s.speed, dir: wrap(s.dir + dd) });
+  }
   const callOf = () => S.call ? { ball: S.call.ball, pocket: S.call.pocket, safety: !!S.call.safety } : null;
   function shoot(p) {
     if (S.phase !== 'aim' || S.paused || S.replay || p < .02) return;
     if (pureSuggest(p)) return shootSuggest();
     const pull = .05 + p * .28; if (S.drill && S.suggest) S.sample = true; startStroke(shotNow(p), pull, S.pull);
   }
+  // Đường ngắm vẽ theo cú định đánh; góc cắt và con số trên thanh lực phải theo cú thật.
+  function showHand() { if (!S.hand) return; try { S.pred = S.world.predict(S.shot); } catch (e) { /* */ } UI.setPower(powerOf(S.shot.speed), null, ballSpeed(S.shot)); }
   function startStroke(shot, pull, from) {
     if (S.phase === 'aim') { updatePredict(true); tutDone('aim', 'power', 'shoot'); } stopCoach(); // lỗ gọi và góc cắt phải theo đúng hướng lúc đánh
-    S.shot = shot; S.callNow = callOf(); S.phase = 'stroke'; S.zone = null; scene.updateAim(null, { show: 'none' }); UI.enable(false); UI.status('');
+    S.shot = shot; S.callNow = callOf(); showHand(); S.phase = 'stroke'; S.zone = null; scene.updateAim(null, { show: 'none' }); UI.enable(false); UI.status('');
     S.drag = null; const back = from < pull - .02 ? .28 : 0; // chưa kéo cơ thì tự kéo về trước khi đẩy
     S.stroke = { t: 0, back, p0: from, from: Math.max(from, pull), dur: clamp(2 * Math.max(from, pull) / Math.max(.4, shot.speed), .045, .5) }; corner();
   }
@@ -631,7 +672,7 @@
   }
   const buzz = ms => { if (!+profile.settings.haptic) return; try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* */ } };
   function doStrike() {
-    stopCoach(); const w = S.world, shot = S.shot; S.before = w.clone(); S.beforeSnap = B.Rules.snapshot ? B.Rules.snapshot(w) : null; S.last = { world: S.before, shot, call: S.callNow, brk: S.brk, cueId: S.cueId, aim: Object.assign({}, S.aim) }; S.mine = isAI() ? S.mine : S.last;
+    stopCoach(); const w = S.world, shot = S.shot; S.before = w.clone(); S.beforeSnap = B.Rules.snapshot ? B.Rules.snapshot(w) : null; S.last = { world: S.before, shot, call: S.callNow, brk: S.brk, cueId: S.cueId, aim: Object.assign({}, S.aim), hand: isAI() ? null : S.hand }; S.hand = null; S.mine = isAI() ? S.mine : S.last;
     S.paid = false; saveRun(); { const p = w.getBall(0).pos; S.cuePos = cueHit(shot, p, w.balls, 0); scene.updateCue(Object.assign({}, S.cuePos, { visible: true, pull: -.0011 })); } scene.markPocket(null); scene.highlight([]); scene.clearTrail(); w.drainEvents(); buzz(12);
     const i = me(), r = w.strike(shot) || {}, cb = w.getBall(0), W = cb.w;
     S.chalk[i] = clamp(S.chalk[i] - (.05 + .09 * Math.hypot(shot.a, shot.b)) * (cueOf(S.cueId).chalkUse || 1), 0, 1); S.last.chalkLeft = S.chalk[i]; UI.setChalk(S.chalk[i]);
@@ -663,7 +704,8 @@
   const deg = c => c == null ? null : c / DEG;
   function metrics() {
     const m = S.m, n = S.events.filter(e => e.type === 'cushion' && e.ball === 0 && e.kind !== 'jaw').length, hit = S.events.some(e => e.type === 'ball' && (e.a === 0 || e.b === 0));
-    return [['Tốc độ bi cái', UI.f1(m.speed * 3.6) + ' km/h'], ['Xoáy', UI.f1(m.spin) + ' vòng/giây'], ['Số băng', n], ...(hit && m.cut != null ? [['Góc cắt', UI.f1(deg(m.cut)) + '°']] : []), ['Quãng chạy', UI.f1(m.path, 2) + ' m']];
+    const h = S.last && S.last.hand, dd = h ? UI.f1(Math.abs(h.dd / DEG), 2) : '';
+    return [...(h ? [['Tay thật, lực', `${UI.f1(h.q * 100)}% (đặt ${UI.f1(h.p * 100).replace(',0', '')}%)`], ['Hướng lệch', dd === '0,00' ? '0°' : `${dd}° sang ${h.dd > 0 ? 'phải' : 'trái'}`]] : []), ['Tốc độ bi cái', UI.f1(m.speed * 3.6) + ' km/h'], ['Xoáy', UI.f1(m.spin) + ' vòng/giây'], ['Số băng', n], ...(hit && m.cut != null ? [['Góc cắt', UI.f1(deg(m.cut)) + '°']] : []), ['Quãng chạy', UI.f1(m.path, 2) + ' m']];
   }
   function settle() {
     sync(); if (S.paused) { const tk = S.token; setTimeout(() => { if (tk === S.token && S.phase === 'settle') settle(); }, 200); return; }
@@ -790,17 +832,17 @@
     if (L.cueId && L.cueId !== S.cueId) { S.cueId = L.cueId; scene.setCue(cueOf(S.cueId).look); UI.setCueName(cueOf(S.cueId).name); }
     const s = L.shot, A = S.aim; Object.assign(A, L.aim, { dir: s.dir, a: s.a, b: s.b }); if (speedOf(A.power) !== s.speed) A.power = clamp(powerOf(s.speed), .02, 1); // đẩy cơ thật: lực thật khác mức đã đặt
     if (s.chalk != null && S.chalk[me()] <= L.chalkLeft + 1e-9) S.chalk[me()] = s.chalk; // đã xoa lơ thêm thì giữ phần mới xoa
-    S.again = { shot: s, power: A.power, elev: A.elev };
+    S.again = { shot: s, power: A.power, elev: A.elev, hand: L.hand };
   }
   // Cú sắp đánh có y nguyên cú vừa bày lại không? Có thì dùng lại cả phần ngẫu nhiên của cú trượt cơ.
-  function shotNow(p) { const s = makeShot(speedOf(p), rnd()), q = S.again; if (q && q.power === p && q.elev === S.aim.elev && s.dir === q.shot.dir && s.a === q.shot.a && s.b === q.shot.b && s.chalk === q.shot.chalk && JSON.stringify(s.cue) === JSON.stringify(q.shot.cue)) return Object.assign({}, q.shot); return s; }
+  function shotNow(p) { const s = makeShot(speedOf(p), rnd()), q = S.again; if (q && q.power === p && q.elev === S.aim.elev && s.dir === q.shot.dir && s.a === q.shot.a && s.b === q.shot.b && s.chalk === q.shot.chalk && JSON.stringify(s.cue) === JSON.stringify(q.shot.cue)) { S.hand = q.hand || null; return Object.assign({}, q.shot); } return shake(s, p); }
   function applySuggest() {
     const s = S.drill.suggest, A = S.aim; S.ownAim = Object.assign({}, A);
     A.dir = s.dir; A.a = s.a || 0; A.b = s.b || 0; A.elev = s.elev || 0; setPower(powerOf(s.speed)); S.sugAim = Object.assign({ cueId: S.cueId }, A); refreshCtl();
     UI.status('Đang bày cú mẫu, đánh lúc này không tính sao. Tắt Cú mẫu để tự ngắm.', '', 5000);
   }
   function dropSuggest() { if (S.ownAim) { const a = S.ownAim; S.ownAim = null; Object.assign(S.aim, a); setPower(a.power); refreshCtl(); changed(); } }
-  function shootSuggest() { const s = S.drill && S.drill.suggest; if (!s || S.phase !== 'aim' || S.replay) return; S.sample = true; startStroke(Object.assign({}, s), clamp(.06 + s.speed * .03, .07, .34), .05); }
+  function shootSuggest() { const s = S.drill && S.drill.suggest; if (!s || S.phase !== 'aim' || S.replay) return; S.sample = true; S.hand = null; startStroke(Object.assign({}, s), clamp(.06 + s.speed * .03, .07, .34), .05); }
   function goOn() { if (S.g || S.drill || !['aim', 'result'].includes(S.phase)) return; if (S.replay) stopReplay(); const w = S.world; if (!live(w.getBall(0))) { const p = findSpot(); w.placeBall(0, p.x, p.z); } S.saveBalls = packBalls(w); S.pack = pack(); keepFree(); beginAim(); }
 
   // ---------- cơ sau khi chạm bi ----------
@@ -864,7 +906,7 @@
   function frame(t) {
     requestAnimationFrame(frame);
     const raw = (t - lastT) / 1000 || 0; lastT = t; const dt = clamp(raw, 0, .1), run = clamp(raw, 0, RUN_DT); fps += ((raw ? 1 / raw : 60) - fps) * .05; void slow;
-    if (document.hidden) return; stepZone(t); drawZone(); stepCoach();
+    if (document.hidden) return; stepLaps(); stepZone(t); drawZone(); stepCoach();
     if (S.mode === 'menu' && T.cur && panelNow === 'theory' && innerWidth <= 900) return; // bài học che kín bàn 3D: nhường máy cho hình
     if (S.mode === 'menu') { if (!matchMedia('(prefers-reduced-motion: reduce)').matches) scene.camera.orbit(dt * 14, 0); cam(dt, S.world.getBall(0), 0, 0, false, false); scene.syncBalls(S.world); scene.render(); return; }
     if (S.replay) { stepReplay(S.paused ? 0 : run); scene.render(); return; }
@@ -907,7 +949,7 @@
   function realMove(dy, t) {
     const r = S.real; if (!r || !r.on || S.phase !== 'aim') return;
     const p = S.pull + dy * .0011; r.y += dy * .0011; r.log.push([t, r.y]); while (t - r.log[0][0] > 130) r.log.shift(); r.max = Math.max(r.max, p); S.pull = clamp(p, .0005, .36);
-    if (p <= .001 && r.max > .025) { const mx = cueOf(S.cueId).maxSpeed || 9, sp = clamp(pushSpeed(r.log) * 2.4 * profile.settings.push, 0, mx); if (sp < .15) { S.pull = .001; return; } updatePredict(true); tutDone('aim', 'power', 'shoot'); S.shot = makeShot(sp, rnd()); S.callNow = callOf(); S.real = null; UI.setPower(powerOf(sp), null, ballSpeed(S.shot)); S.pull = 0; scene.updateAim(null, { show: 'none' }); doStrike(); }
+    if (p <= .001 && r.max > .025) { const mx = cueOf(S.cueId).maxSpeed || 9, sp = clamp(pushSpeed(r.log) * 2.4 * profile.settings.push, 0, mx); if (sp < .15) { S.pull = .001; return; } updatePredict(true); tutDone('aim', 'power', 'shoot'); S.shot = shake(makeShot(sp, rnd()), powerOf(sp)); S.callNow = callOf(); showHand(); S.real = null; UI.setPower(powerOf(S.shot.speed), null, ballSpeed(S.shot)); S.pull = 0; scene.updateAim(null, { show: 'none' }); doStrike(); }
   }
   const each = (e, f) => { const L = e.getCoalescedEvents ? e.getCoalescedEvents() : []; (L.length ? L : [e]).forEach(f); };
   function realEnd() { if (S.real) { S.real.on = false; if (S.phase !== 'aim') S.real = null; } }
@@ -1075,7 +1117,7 @@
     if (k === 'name') { profile.name = v.trim() || 'Bạn'; saveProfile(); return drawMenu(); }
     if (k[0] === 'f') { const f = s.free = freeCfg(); f[k.slice(2)] = v; saveProfile(); if (S.mode === 'free') { const b = packBalls(S.world); Object.assign(S.cfg, f); S.world = newWorld(S.cfg); unpackBalls(S.world, b); } return; }
     if (k[0] === 'q') { const n = k.slice(2); quick[n] = n === 'call' ? +v : n === 'raceTo' ? +v : v; if (n === 'game') quick.call = v === '9' ? 0 : 1; profile.settings.quick = quick; saveProfile(); if (n === 'game' || n === 'opp' || n === 'level') { UI.quick(quick); const b = document.querySelector(`[data-k="${k}"] [aria-checked=true]`); if (b) b.focus({ preventScroll: true }); } return; }
-    if (k[0] === 's') { const n = k.slice(2); if (n === 'slowmo') s.slowPick = 1; s[n] = n === 'haptic' || n === 'slowmo' || n === 'ambience' ? +v : v; saveProfile(); if (n === 'haptic' && +v) buzz(20); if (n === 'ambience') { initAudio(); try { B.Audio.ambience(!!+v); } catch (e) { /* */ } } if (n === 'volume') { initAudio(); try { B.Audio.setVolume(v); } catch (e) { /* */ } } if (n === 'quality') setQuality(v); }
+    if (k[0] === 's') { const n = k.slice(2); if (n === 'slowmo') s.slowPick = 1; s[n] = n === 'haptic' || n === 'slowmo' || n === 'ambience' || n === 'realHand' ? +v : v; saveProfile(); if (n === 'haptic' && +v) buzz(20); if (n === 'ambience') { initAudio(); try { B.Audio.ambience(!!+v); } catch (e) { /* */ } } if (n === 'volume') { initAudio(); try { B.Audio.setVolume(v); } catch (e) { /* */ } } if (n === 'quality') setQuality(v); }
   }
   function setQuality(q) { if (scene.setQuality) return scene.setQuality(q); $('panel').querySelector('.body').insertAdjacentHTML('afterbegin', '<p id="qnote" style="padding:10px 0">Mức đồ hoạ mới có hiệu lực khi tải lại trang.</p>'); }
 
@@ -1108,6 +1150,6 @@
     requestAnimationFrame(frame);
     try { window.claude && window.claude.hot && window.claude.hot.snapshot && window.claude.hot.snapshot(snapshot); } catch (e) { /* */ }
   }
-  window.__bida = { S, act, shoot, setPower, speedOf, powerOf, nextTurn, namePockets, analyse: analyseFull, pairs, peek, encodeTable, decodeTable, encodeProfile, decodeProfile, sig, letGo, hud: () => hud(), realStart, realMove, makeShot: p => makeShot(speedOf(p), 1), tapBall: id => { const b = S.world.getBall(id).pos, v = scene.project(b.x, b.y, b.z), c = canvas.getBoundingClientRect(); tap(v.x + c.left, v.y + c.top); }, setSpin, setElev, snapshot, sync, get scene() { return scene; }, get world() { return S.world; }, get g() { return S.g; }, get profile() { return profile; }, get fps() { return fps; }, live, changed, saveProfile };
+  window.__bida = { S, act, shoot, setPower, speedOf, powerOf, nextTurn, namePockets, analyse: analyseFull, pairs, peek, encodeTable, decodeTable, encodeProfile, decodeProfile, sig, letGo, hud: () => hud(), RL, stepLaps, lapWorld, shake, handSd, realStart, realMove, makeShot: p => makeShot(speedOf(p), 1), tapBall: id => { const b = S.world.getBall(id).pos, v = scene.project(b.x, b.y, b.z), c = canvas.getBoundingClientRect(); tap(v.x + c.left, v.y + c.top); }, setSpin, setElev, snapshot, sync, get scene() { return scene; }, get world() { return S.world; }, get g() { return S.g; }, get profile() { return profile; }, get fps() { return fps; }, live, changed, saveProfile };
   if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start); else start(window.claude && window.claude.hot && window.claude.hot.data || {});
 })(globalThis.Bida = globalThis.Bida || {});
