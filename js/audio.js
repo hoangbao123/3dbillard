@@ -37,9 +37,12 @@
     };
     S.noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate); { const d = S.noise.getChannelData(0); let y = 0; for (let i = 0; i < d.length; i++) { y = 0.985 * y + 0.17 * (Math.random() * 2 - 1); d[i] = y; } const f = 4000; for (let i = 0; i < f; i++) { const t = i / f; d[d.length - f + i] = d[d.length - f + i] * (1 - t) + d[i] * t; } }
   }
+  // iOS có thêm trạng thái 'interrupted' (cuộc gọi, chuyển app). Cứ chưa chạy là xin chạy lại; bị từ chối thì chờ lần chạm sau.
+  function wake() { if (!ctx || ctx.state === 'running') return; try { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* */ } }
   function init() {
     try {
-      if (ctx) { if (ctx.state === 'suspended') { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } return true; }
+      if (ctx && ctx.state === 'closed') ctx = null;
+      if (ctx) { wake(); return true; }
       if (!AC) return false; ctx = new AC({ latencyHint: 'interactive' });
       // bus -> nén nhẹ -> chặn đỉnh -> âm lượng. WaveShaper thẳng tới 0,72 rồi cong dần, tuyệt đối không vượt 0,95 nên không bao giờ vỡ tiếng;
       // âm lượng đặt SAU bộ chặn để màu tiếng giống nhau ở mọi mức.
@@ -52,7 +55,7 @@
       const cv = ctx.createConvolver(); cv.buffer = ir; wet = ctx.createGain(); wet.gain.value = 0.32; wet.connect(cv); cv.connect(bus);
       build();
       const src = ctx.createBufferSource(); src.buffer = S.noise; src.loop = true; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 300; lp.Q.value = 0.3; const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 140; const g = ctx.createGain(); g.gain.value = 0; src.connect(lp); lp.connect(hp); hp.connect(g); g.connect(bus); src.start(); rollN = { lp, g }; if (ambOn) ambience(true);
-      if (ctx.state === 'suspended') { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } return true;
+      wake(); return true;
     } catch (e) { ctx = null; return false; }
   }
   function voice(list, gain, o) {

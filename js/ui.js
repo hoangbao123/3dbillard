@@ -69,8 +69,15 @@
   const fld = (label, ctl, note, id) => `<div class="fld">${id ? `<label for="${id}">${label}</label>` : `<span class="lb">${label}</span>`}<div>${ctl}</div>${note ? `<p class="note">${note}</p>` : ''}</div>`;
   const pct = (v, a, b) => clamp((v - a) / (b - a), 0.04, 1) * 100;
 
+  // Người dùng phóng chữ (iOS aA, cỡ chữ trình duyệt): đo một chữ mẫu, từ 1,3 lần trở lên thì đổi sang bố cục chữ to.
+  function watchText() {
+    const e = document.createElement('span'); e.id = 'tz'; e.setAttribute('aria-hidden', 'true'); e.textContent = 'M'; document.body.append(e);
+    const f = () => { const z = parseFloat(getComputedStyle(e).fontSize) / 10, k = Math.max(z, e.offsetHeight / 10) >= 1.3; if (k !== document.body.classList.contains('big')) document.body.classList.toggle('big', k); }; f(); new ResizeObserver(f).observe(e);
+  }
+  // Máy cũ không có ResizeObserver: báo một lần lúc đầu và mỗi khi cửa sổ đổi cỡ
+  if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { constructor(f) { this.f = () => f([]); } observe() { requestAnimationFrame(this.f); addEventListener('resize', this.f); } unobserve() {} disconnect() { removeEventListener('resize', this.f); } };
   UI.init = function (handlers) {
-    H = handlers;
+    H = handlers; watchText();
     document.addEventListener('click', e => {
       const t = e.target.closest('[data-act]');
       if (t && !t.disabled) { if (document.body.dataset.screen === 'game' && document.activeElement === t && e.detail) t.blur(); H.sound && H.sound('click'); H.act(t.dataset.act, t.dataset.arg, t); return; } // bỏ focus trước, kẻo đóng hộp thoại xong focus lại về nút và Enter bấm nhầm nó
@@ -196,10 +203,11 @@
       fld('Cách đánh', seg('s.stroke', [['set', 'Đặt lực rồi bấm Đánh'], ['pull', 'Kéo và thả']], s.stroke), 'Đặt lực: chạm thanh lực tới mức muốn, kéo để chỉnh tinh, rồi bấm nút Đánh. Kéo và thả: kéo ngón tay ra xa chỗ vừa chạm, xuống dưới, ngang hoặc chéo vào bàn, càng xa càng mạnh. Thả tay là đánh, kéo về chỗ cũ là thôi.') +
       sl('sens', 'Độ nhạy xoay cơ', s.sens, .3, 2.5, .1, 'Kéo ngang trên bàn để xoay cơ, kéo chậm thì xoay tinh hơn.') +
       sl('push', 'Độ nhạy đẩy cơ thật', s.push, .4, 2.5, .1, 'Dùng khi giữ phím cách hoặc chuột phải rồi đẩy chuột.') +
-      fld('Rung khi chạm bi', seg('s.haptic', ONOFF, s.haptic), 'Chỉ có trên điện thoại hỗ trợ rung.') +
+      (navigator.vibrate ? fld('Rung khi chạm bi', seg('s.haptic', ONOFF, s.haptic), 'Chỉ có trên điện thoại hỗ trợ rung.') : '') +
       fld('Quay chậm bi quyết định', seg('s.slowmo', ONOFF, s.slowmo), 'Chậm lại một nhịp khi bi ăn ván sắp rơi vào lỗ.') +
       fld('Góc nhìn mặc định', seg('s.view', VIEWS.map(v => [v[0], v[1]]), s.view)) +
       fld('Đường ngắm mặc định', seg('s.assist', ASSIST, s.assist), 'Đầy đủ: đường vẽ đã bù độ lệch do áp phê. Ngắn: chỉ vẽ theo hướng cơ, đánh áp phê phải tự bù, nên cơ ít lệch có lợi rõ.') +
+      fld('Sao lưu', '<div class="row"><button class="btn" data-act="backup">Sao lưu hồ sơ</button><button class="btn" data-act="restore">Khôi phục</button></div>', 'Safari có thể xoá dữ liệu nếu 7 ngày bạn không mở game. Giữ một mã sao lưu để lấy lại xu, cấp, cơ và sao, hoặc để chuyển sang máy khác.') +
       fld('Dữ liệu', '<button class="btn bad" data-act="resetProfile">Xoá hồ sơ và chơi lại từ đầu</button>', UI.noSave ? 'Trình duyệt này đang chặn bộ nhớ (thường do chế độ ẩn danh), nên xu, cấp, cơ và trận dở sẽ mất khi đóng trang.' : 'Tiến trình được lưu trong trình duyệt này.'));
   };
 
@@ -262,6 +270,7 @@
     // Kiểu 'set': chạm thì vạch nhảy tới đó, kéo thì chỉnh tương đối, tối đa 0,35% mỗi px nên rãnh ngắn vẫn đặt được từng phần trăm.
     // Chạm ngay chỗ vạch đang đứng (hoặc chạm vào con số) thì chỉ nắm lấy vạch, không làm nó nhảy.
     const plan = v => { now = clamp(v, 0.02, 1); H.power('plan', now); }, cur = () => H.spinNow().power;
+    UI.powerCancel = () => { if (id == null) return; const i = id; id = null; $('pwH').hidden = true; try { el.releasePointerCapture(i); } catch (x) { /* */ } };
     el.addEventListener('pointerdown', e => {
       if (id != null || e.target.closest('button') || !H.power('start', 0)) return; id = e.pointerId; x0 = e.clientX; y0 = e.clientY; mv = false; span = Math.max(280, T.clientHeight * .86); try { el.setPointerCapture(id); } catch (x) { /* */ } e.preventDefault();
       if (stroke !== 'set') return; const r = T.getBoundingClientRect(), on = e.clientY > r.top - 8 && e.clientY < r.bottom + 8; now = cur(); near = on && Math.abs(e.clientY - r.top - now * r.height) < 9; if (on && !near) plan(abs(e)); val0 = now;
@@ -278,6 +287,7 @@
       q.addEventListener('click', e => { if (!e.detail && H.power('start', 0)) H.power('step', d); }); // trình đọc màn hình
     }
   }
+  UI.powerCancel = () => {};
   UI.setStroke = m => { stroke = m; $('power').classList.toggle('set', m === 'set'); };
   const txt = (id, s) => { const e = $(id); if (e.textContent !== s) e.textContent = s; };
   let pwKey = null; // chữ và vị trí không đổi thì không đụng tới DOM
@@ -344,33 +354,43 @@
 
   // ---------- hai tab cùng mở ----------
   // Nằm trên cả hộp thoại thường, chỉ đóng được bằng một trong hai nút.
+  // Trình duyệt cũ không có showModal: hiện bằng thuộc tính open, CSS lo phần đè lên trang
+  const openD = d => { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }, shutD = d => { if (d.close) d.close(); else d.removeAttribute('open'); }, isOpen = d => d.hasAttribute('open');
   UI.away = function (cb) {
-    let d = $('away'); if (!cb) { if (d) { d.onclose = null; d.close(); d.remove(); } return; }
+    let d = $('away'); if (!cb) { if (d) { d.onclose = null; shutD(d); d.remove(); } return; }
     d = document.createElement('dialog'); d.id = 'away'; d.setAttribute('aria-labelledby', 'awayT');
     d.innerHTML = '<div><h2 id="awayT">Game đang mở ở tab khác</h2><p>Tab này đã tạm dừng và không lưu gì nữa, để khỏi ghi đè xu, cơ và thế bi của tab kia. Nếu dùng tiếp ở đây, game lấy bản lưu mới nhất.</p><div class="foot"><button class="btn pri" data-a="1">Dùng tiếp ở tab này</button><button class="btn" data-a="">Về menu</button></div></div>';
-    document.body.append(d); d.onclick = e => { const b = e.target.closest('[data-a]'); if (b) cb(!!b.dataset.a); }; d.oncancel = e => e.preventDefault(); d.onclose = () => d.showModal(); d.showModal();
+    document.body.append(d); d.onclick = e => { const b = e.target.closest('[data-a]'); if (b) cb(!!b.dataset.a); }; d.oncancel = e => e.preventDefault(); d.onclose = () => openD(d); openD(d); d.querySelector('button').focus({ preventScroll: true });
   };
 
   // ---------- hộp thoại trong trang ----------
   let dlgRes = null;
   UI.dialog = function (o) {
-    const d = $('dlg'), from = d.open ? d._from : UI.focusMark(); d._from = from; if (dlgRes) { const r = dlgRes; dlgRes = null; r(null); } if (d.open) d.close();
+    const d = $('dlg'), from = isOpen(d) ? d._from : UI.focusMark(); d._from = from; if (dlgRes) { const r = dlgRes; dlgRes = null; r(null); } if (isOpen(d)) shutD(d);
     d.className = o.wide ? 'wide' : '';
     d.innerHTML = `<div><h2>${esc(o.title)}</h2>${o.html || ''}<div class="foot">${o.buttons.map((b, i) => `<button class="btn ${b.kind || ''}" data-r="${esc(b.id)}" >${esc(b.label)}</button>`).join('')}</div></div>`;
-    if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+    openD(d);
     d.scrollTop = 0; d.querySelector('.foot button').focus({ preventScroll: true });
     const t0 = performance.now(); // phím Esc vừa mở hộp thoại không được đóng luôn nó
     return new Promise(res => {
       dlgRes = res;
-      const done = v => { if (dlgRes !== res) return; dlgRes = null; d.close(); if (!document.activeElement || document.activeElement === document.body) back(from); res(v); };
+      const done = v => { if (dlgRes !== res) return; dlgRes = null; shutD(d); if (!document.activeElement || document.activeElement === document.body) back(from); res(v); };
       // Esc hai lần liền: Chrome đóng hộp thoại dù đã chặn. Coi như chọn nút an toàn, hoặc mở lại nếu bắt buộc phải chọn.
       d.onclose = () => { if (dlgRes !== res || d.open) return; if (o.esc !== undefined) done(o.esc); else { d.showModal(); d.querySelector('.foot button').focus({ preventScroll: true }); } };
       d.oncancel = e => { e.preventDefault(); if (o.esc !== undefined && performance.now() - t0 > 200) done(o.esc); };
       d.onclick = e => { const b = e.target.closest('[data-r]'); if (b) { H.sound && H.sound('click'); done(b.dataset.r); } };
     });
   };
-  UI.dialogOpen = () => $('dlg').open;
-  UI.closeDialog = () => { const d = $('dlg'); if (dlgRes) { const r = dlgRes; dlgRes = null; r(null); } if (d.open) d.close(); };
+  // Mã nằm trong ô chữ, chỉ gồm chữ số nên an toàn; phần xem trước dựng bằng textContent vì dữ liệu do người khác dán vào.
+  UI.backupHtml = (code, file) => `<p>Chép mã này và cất ở nơi khác, ví dụ ghi chú hay tin nhắn cho chính mình. Mã chứa cả hồ sơ, giải đang đánh và thế bi ở Bàn tự do.</p><label class="lb" for="bkCode">Mã sao lưu</label><textarea id="bkCode" readonly rows="4" spellcheck="false">${esc(code)}</textarea><div class="row"><button class="btn pri" data-act="bkCopy">Sao chép mã</button>${file ? '<button class="btn" data-act="bkFile">Tải tệp</button>' : ''}</div><p id="bkMsg" role="status"></p>`;
+  UI.restoreHtml = () => `<p>Dán mã sao lưu. Bạn được xem trước, chưa có gì bị thay.</p><label class="lb" for="bkIn">Mã sao lưu</label><textarea id="bkIn" rows="4" placeholder="BIDAHS1-…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea><div class="row"><button class="btn pri" data-act="bkCheck">Xem trước</button><label class="btn file" for="bkPick">Chọn tệp<input type="file" id="bkPick" accept=".txt,text/plain"></label></div><p id="bkMsg" role="status"></p><div id="bkPrev" hidden><table><thead><tr><td></td><th scope="col">Đang có</th><th scope="col">Trong mã</th></tr></thead><tbody id="bkRows"></tbody></table><p id="bkWhen" class="mute"></p><p>Hồ sơ đang có sẽ bị thay hết, không lấy lại được trừ khi bạn đã sao lưu.</p><button class="btn bad" id="bkOk" data-act="bkApply">Thay bằng hồ sơ trong mã</button></div>`;
+  UI.restorePreview = function (a, b, t) {
+    const el = (n, s) => { const e = document.createElement(n); e.textContent = s; return e; }, st = p => Object.values(p.drills || {}).reduce((x, y) => x + y, 0), lv = p => B.Career.levelOf(p.xp).level, body = $('bkRows'); body.textContent = '';
+    for (const [n, f] of [['Tên', p => p.name], ['Cấp', p => String(lv(p))], ['Xu', p => nf(p.coins)], ['Số cơ', p => String(p.cues.length)], ['Sao luyện tập', p => String(st(p))]]) { const r = document.createElement('tr'), h = el('th', n); h.scope = 'row'; r.append(h, el('td', f(a)), el('td', f(b))); body.append(r); }
+    $('bkWhen').textContent = t ? 'Sao lưu lúc ' + new Date(t).toLocaleString('vi-VN', { dateStyle: 'medium', timeStyle: 'short' }) + '.' : '';
+  };
+  UI.dialogOpen = () => isOpen($('dlg'));
+  UI.closeDialog = () => { const d = $('dlg'); if (dlgRes) { const r = dlgRes; dlgRes = null; r(null); } if (isOpen(d)) shutD(d); };
   UI.pauseHtml = s => `${fld('Đường ngắm', seg('assistNow', ASSIST, s.assist))}${fld('Âm lượng', `<input type="range" id="pz-vol" data-k="s.volume" min="0" max="1" step="0.05" value="${s.volume}">`, '', 'pz-vol')}<details style="margin-top:12px"><summary style="min-height:44px;cursor:pointer;font-weight:600;line-height:44px">Xem phím điều khiển</summary>${UI.keysHtml()}</details>`;
   UI.fatal = function (title, text) { const b = $('boot'); document.body.dataset.screen = 'boot'; b.innerHTML = `<strong style="font-size:44px">${esc(title)}</strong><p style="max-width:46ch">${esc(text)}</p>`; };
 })(globalThis.Bida = globalThis.Bida || {});

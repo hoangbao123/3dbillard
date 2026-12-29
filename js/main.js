@@ -27,13 +27,26 @@
   const parse = s => { try { return JSON.parse(s || 'null'); } catch (e) { return null; } }, sig = s => { let h = 5381; for (let i = 0; i < (s || '').length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h; };
   function put(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); known[k] = read(k); return true; } catch (e) { UI.noSave = true; return false; } }
   const claim = () => put(TAB, Date.now() + '-' + performance.now() + '-' + Math.random());
+  // Ván lưu dở phải đủ hình dạng mới dùng, hỏng thì bỏ riêng ván đó.
+  function goodSave(v) {
+    try {
+      const o = x => !!x && typeof x === 'object' && !Array.isArray(x), n = Number.isFinite, g = v.g, two = a => Array.isArray(a) && a.length === 2 && a.every(n);
+      if (!o(v) || !o(v.cfg) || !o(g) || !B.Rules.GAMES[v.cfg.game] || g.game !== v.cfg.game || !two(g.score) || !n(g.raceTo) || ![0, 1].includes(g.turn) || typeof g.phase !== 'string') return null;
+      if (!Array.isArray(g.players) || g.players.length !== 2 || !g.players.every(p => o(p) && typeof p.name === 'string' && (p.ai == null || B.AI.LEVELS.some(l => l.id === p.ai)))) return null;
+      if (!Array.isArray(v.balls) || !v.balls.length || !v.balls.every((b, i) => o(b) && Number.isInteger(b.id) && b.id >= 0 && b.id < 16 && n(b.x) && n(b.z) && ['rest', 'pocketed', 'off'].includes(b.state) && v.balls.findIndex(c => c.id === b.id) === i) || !v.balls.some(b => b.id === 0)) return null;
+      if (!two(v.chalk) || !o(v.stats) || !['shots', 'potted', 'fouls', 'best', 'run', 'attempts', 'made'].every(k => two(v.stats[k]))) return null;
+      if (v.run && !(o(v.run) && o(v.run.shot) && ['dir', 'speed', 'a', 'b', 'elev'].every(k => n(v.run.shot[k])))) return null;
+      B.Rules.restore(g); return v;
+    } catch (e) { return null; }
+  }
+  const goodSaves = v => { v = v && typeof v === 'object' ? v : {}; return { quick: goodSave(v.quick), tour: profile.tour ? goodSave(v.tour) : null }; };
   function reread() {
-    for (const k of KEYS()) known[k] = read(k); setProfile(B.Career.load()); const v = parse(known[KEY]); S.saves = v && typeof v === 'object' ? { quick: v.quick || null, tour: profile.tour && v.tour || null } : { quick: null, tour: null }; S.free = parse(known[FREE]); if (scene) scene.setTheme(theme());
+    for (const k of KEYS()) known[k] = read(k); setProfile(B.Career.load()); S.saves = goodSaves(parse(known[KEY])); S.free = parse(known[FREE]); if (scene) scene.setTheme(theme());
   }
   // true: tab này đang bị tab khác thay, đừng ghi và đừng làm tiếp
   function sync() {
     if (S.away) return true; const ch = KEYS().filter(k => read(k) !== known[k]); if (!ch.length) return false;
-    if (S.screen === 'game') { S.away = { paused: S.paused }; S.paused = true; down.clear(); try { B.Audio.roll(0); } catch (e) { /* */ } UI.away(takeOver); return true; }
+    if (S.screen === 'game') { S.away = { paused: S.paused }; S.paused = true; letGo(); try { B.Audio.roll(0); } catch (e) { /* */ } UI.away(takeOver); return true; }
     if (ch.every(k => k === TAB)) { known[TAB] = read(TAB); return false; }
     reread(); if (panelNow === 'theory') drawMenu(); else openPanel(panelNow); return false;
   }
@@ -143,6 +156,10 @@
   function insets() { scene.camera.setInsets(S.screen === 'game' ? canvas.clientHeight < 420 ? { top: 14, bottom: 14, left: 6, right: 6 } : { top: 52, bottom: 64, left: 8, right: 8 } : {}); }
   const human = () => profile.name || 'Bạn';
   function startMatch(mode, cfg, saved) {
+    if (!saved) return openMatch(mode, cfg); const tk = S.token;
+    try { return openMatch(mode, cfg, saved); } catch (e) { console.warn('ván lưu hỏng', e); if (S.token === tk) S.token++; dropSave(mode); toMenu(mode === 'tour' ? 'tour' : null); UI.dialog({ title: 'Không mở được ván lưu', html: '<p>Bản lưu của ván này bị hỏng nên đã được bỏ. Xu, cấp và cơ của bạn vẫn còn nguyên.</p>', esc: 'ok', buttons: [{ id: 'ok', label: 'Đã hiểu', kind: 'pri' }] }); }
+  }
+  function openMatch(mode, cfg, saved) {
     enter(mode, cfg, saved);
     if (saved) { S.g = B.Rules.restore(saved.g); unpackBalls(S.world, saved.balls); }
     else {
@@ -231,6 +248,58 @@
     if (a === 'tbShare') return t && tablesDlg('Mã của “' + t.name + '” đã hiện ở ô Mã để gửi.', t.code);
     if (a === 'tbOpen' || a === 'tbLoad') { const n = t ? t.name : 'mã vừa dán', L = decodeTable(t && a === 'tbOpen' ? t.code : $('tbIn').value); if (!L) { $('tbMsg').textContent = 'Mã không đúng: mã phải bắt đầu bằng BIDA1-, có bi cái, các bi không chồng nhau.'; return; } openTable(L); return UI.status('Đã xếp: ' + n + '.', '', 2500); }
     if (a === 'tbCopy') { const e = $('tbCode'); e.focus(); e.select(); let ok = false; try { await navigator.clipboard.writeText(e.value); ok = true; } catch (x) { try { ok = document.execCommand('copy'); } catch (y) { /* */ } } const m = $('tbMsg'); if (m) m.textContent = ok ? 'Đã sao chép mã.' : 'Trình duyệt chặn sao chép. Mã đã được bôi đen, hãy tự chép.'; }
+  }
+
+  // ---------- sao lưu hồ sơ ----------
+  // Mã = BIDAHS1- + base64url(JSON) + - + tổng kiểm. Khôi phục chỉ giữ những gì game biết, trong khoảng hợp lý; phần còn lại bỏ.
+  const BK = 'BIDAHS1-', BKV = 1, isO = x => !!x && typeof x === 'object' && !Array.isArray(x);
+  function encodeProfile() {
+    const u = unescape(encodeURIComponent(JSON.stringify({ v: BKV, t: Date.now(), p: profile, f: S.free }))), b = btoa(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); return BK + b + '.' + sig(b).toString(36);
+  }
+  function cleanSettings(s) {
+    const o = {}, C = Object.keys(B.Physics.CLOTHS || { fast: 1, medium: 1, slow: 1 }), T = B.Table, lv = B.AI.LEVELS.map(l => l.id), str = (v, n) => typeof v === 'string' ? v.slice(0, n) : undefined, one = (v, L) => L.includes(v) ? v : undefined, num = (v, a, b) => Number.isFinite(v) ? clamp(v, a, b) : Number.isFinite(parseFloat(v)) && typeof v === 'string' ? clamp(parseFloat(v), a, b) : undefined; if (!isO(s)) return o;
+    const put = (d, k, v) => { if (v !== undefined) d[k] = v; }, A = ['full', 'short', 'none'], cl = ['fast', 'medium', 'slow'].filter(x => C.includes(x) || !B.Physics.CLOTHS), rl = Object.keys(RAIL);
+    put(o, 'volume', num(s.volume, 0, 1)); put(o, 'sens', num(s.sens, .3, 2.5)); put(o, 'push', num(s.push, .4, 2.5)); put(o, 'quality', one(s.quality, ['low', 'medium', 'high'])); put(o, 'view', one(s.view, UI.VIEWS.map(v => v[0]))); put(o, 'assist', one(s.assist, A)); put(o, 'stroke', one(s.stroke, ['set', 'pull']));
+    for (const k of ['haptic', 'slowmo', 'ambience', 'slowPick', 'shortHint']) if (s[k] != null) o[k] = +s[k] ? 1 : 0;
+    if (s.tut === 'off') o.tut = 'off'; else if (isO(s.tut)) { o.tut = {}; for (const k of TUT) if (s.tut[k]) o.tut[k] = 1; }
+    if (isO(s.plan)) { o.plan = {}; put(o.plan, 'play', num(s.plan.play, .02, 1)); put(o.plan, 'brk', num(s.plan.brk, .02, 1)); }
+    if (isO(s.free)) { o.free = {}; put(o.free, 'cloth', one(s.free.cloth, cl)); put(o.free, 'rail', one(s.free.rail, rl)); }
+    if (Array.isArray(s.tables)) o.tables = s.tables.filter(t => isO(t) && typeof t.name === 'string' && typeof t.code === 'string' && t.code.length < 600 && decodeTable(t.code)).slice(0, 40).map(t => ({ name: t.name.slice(0, 28), code: t.code }));
+    if (isO(s.quick)) { const q = s.quick, d = o.quick = {}; put(d, 'game', one(String(q.game), Object.keys(B.Rules.GAMES))); put(d, 'opp', one(q.opp, ['ai', 'human'])); put(d, 'level', one(q.level, lv)); put(d, 'name1', str(q.name1, 18)); put(d, 'name2', str(q.name2, 18)); put(d, 'raceTo', one(+q.raceTo, [1, 2, 3, 5, 7, 9])); put(d, 'size', one(q.size, Object.keys(T.SIZES))); put(d, 'pocket', one(q.pocket, Object.keys(T.MOUTHS))); put(d, 'cloth', one(q.cloth, cl)); put(d, 'rail', one(q.rail, rl)); put(d, 'breakRule', one(q.breakRule, ['winner', 'alternate'])); if (q.call != null) d.call = +q.call ? 1 : 0; put(d, 'assist', one(q.assist, A)); }
+    return o;
+  }
+  // Trả về { p, f, t, skip } hoặc { err: câu giải thích }
+  function decodeProfile(txt) {
+    const s = String(txt || '').replace(/\s+/g, ''), bad = { err: 'Mã không đúng hoặc bị thiếu. Hãy chép lại nguyên cả mã, bắt đầu bằng ' + BK + '.' }; if (!s) return { err: 'Hãy dán mã sao lưu vào ô trên.' };
+    if (/^BIDA1-/.test(s)) return { err: 'Đây là mã thế bi, không phải mã hồ sơ. Mã thế bi mở trong Bàn tự do.' };
+    if (/^BIDAHS\d+-/.test(s) && !s.startsWith(BK)) return { err: 'Mã này tạo từ bản game mới hơn. Hãy tải lại trang để lấy bản mới rồi thử lại.' };
+    const m = /^BIDAHS1-([\w-]+)\.([0-9a-z]+)$/.exec(s); if (!m || s.length > 4e5 || sig(m[1]).toString(36) !== m[2]) return bad;
+    let o; try { o = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))))); } catch (e) { return bad; }
+    if (!isO(o) || !isO(o.p)) return bad; if (!(o.v <= BKV)) return { err: 'Mã này tạo từ bản game mới hơn. Hãy tải lại trang để lấy bản mới rồi thử lại.' };
+    const q = o.p, lim = (v, hi) => Number.isFinite(v) && v >= 0 && v <= hi; if (!lim(q.coins, 1e9) || !lim(q.xp, 1e9)) return { err: 'Số xu hoặc điểm kinh nghiệm trong mã không hợp lệ, nên không khôi phục.' };
+    let p; try {
+      const F = B.Career.fresh(), z = JSON.parse(JSON.stringify(q)); for (const k of ['tour', 'lastTour']) if (isO(z[k]) && Array.isArray(z[k].players)) z[k].players = z[k].players.map(w => isO(w) && typeof w.name === 'string' ? Object.assign({ name: w.name.slice(0, 40), level: w.level }, w.me ? { me: true } : {}) : w);
+      p = B.Career.migrate(z); for (const k in p) if (!(k in F)) delete p[k]; p.name = p.name.trim().slice(0, 18) || 'Bạn'; p.settings = cleanSettings(q.settings);
+      const pos = v => Number.isFinite(v) && v > 0 ? Math.min(v, 1e9) : 0; for (const k in p.stats) { if (!(k in F.stats)) delete p.stats[k]; else if (k === 'beat') { const b = {}; for (const l in B.Career.RATING) if (pos(p.stats.beat[l])) b[l] = pos(p.stats.beat[l]); p.stats.beat = b; } else p.stats[k] = pos(p.stats[k]); }
+      const only = (x, ids) => { for (const k in x) if (!ids.includes(k)) delete x[k]; }; only(p.drills, B.Drills.LIST.map(d => d.id)); only(p.achievements, B.Career.ACHIEVEMENTS.map(a => a.id)); only(p.trophies, B.Career.TOURNAMENTS.map(t => t.id));
+      B.Career.summary(p); B.Career.currentMatch(p); B.Career.bracket(p);
+    } catch (e) { return bad; }
+    const T = S.table, now = isO(o.f) && goodTable(o.f.now, T), skip = Array.isArray(q.cues) ? q.cues.filter((c, i, L) => L.indexOf(c) === i && !p.cues.includes(c)).length : 0;
+    return { p, f: now ? { v: 1, now, lay: goodTable(o.f.lay, T) || now } : null, t: Number.isFinite(o.t) && o.t > 1.6e12 && o.t < 4e12 ? o.t : null, skip };
+  }
+  let bk = null; const canFile = () => { try { return window.self === window.top && 'download' in document.createElement('a'); } catch (e) { return false; } }; // khung nhúng thường chặn tải tệp
+  const say = t => { const m = $('bkMsg'); if (m) m.textContent = t; };
+  async function copyFrom(e) { e.focus(); e.select(); try { await navigator.clipboard.writeText(e.value); return true; } catch (x) { try { return document.execCommand('copy'); } catch (y) { return false; } } }
+  async function backupAct(a) {
+    if (a === 'backup') return void UI.dialog({ title: 'Sao lưu hồ sơ', html: UI.backupHtml(encodeProfile(), canFile()), esc: 'ok', buttons: [{ id: 'ok', label: 'Xong', kind: 'pri' }] });
+    if (a === 'bkCopy') { const e = $('bkCode'); if (e) say(await copyFrom(e) ? 'Đã sao chép mã. Hãy dán vào ghi chú hoặc tin nhắn cho chính mình.' : 'Trình duyệt chặn sao chép. Mã đã được bôi đen, hãy tự chép.'); return; }
+    if (a === 'bkFile') { const e = $('bkCode'); if (!e) return; try { const u = URL.createObjectURL(new Blob([e.value], { type: 'text/plain' })), l = document.createElement('a'), d = new Date(), z = n => String(n).padStart(2, '0'); l.href = u; l.download = `bida3d-sao-luu-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}.txt`; document.body.append(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 10000); say('Đã gửi tệp cho trình duyệt. Nếu không thấy tệp, hãy dùng Sao chép mã.'); } catch (x) { say('Không tạo được tệp. Hãy dùng Sao chép mã.'); } return; }
+    if (a === 'restore') { bk = null; UI.dialog({ title: 'Khôi phục hồ sơ', html: UI.restoreHtml(), esc: 'no', buttons: [{ id: 'no', label: 'Đóng' }] }); const e = $('bkIn'), f = $('bkPick'), clear = () => { bk = null; $('bkPrev').hidden = true; say(''); }; e.oninput = clear; e.focus({ preventScroll: true }); f.onchange = async () => { const x = f.files && f.files[0]; f.value = ''; if (!x) return; clear(); if (x.size > 4e5) return say('Tệp quá lớn, không phải tệp sao lưu.'); try { e.value = await x.text(); backupAct('bkCheck'); } catch (y) { say('Không đọc được tệp.'); } }; return; }
+    if (a === 'bkCheck') { const e = $('bkIn'); if (!e) return; const r = decodeProfile(e.value); bk = r.err ? null : r; $('bkPrev').hidden = !bk; if (!bk) return say(r.err); say(r.skip ? `Bỏ qua ${r.skip} cây cơ mà game không có.` : ''); UI.restorePreview(profile, r.p, r.t); $('bkOk').scrollIntoView({ block: 'nearest' }); return; }
+    if (a === 'bkApply') {
+      if (!bk || S.screen === 'game') return; const r = bk; bk = null; setProfile(r.p); S.saves = { quick: S.saves.quick, tour: null }; S.pickCue = null; S.free = r.f; saveMatches(); put(FREE, r.f && JSON.stringify(r.f)); const ok = saveProfile(); scene.setTheme(theme()); try { setQuality(profile.settings.quality); B.Audio.setVolume(profile.settings.volume); B.Audio.ambience(!!+profile.settings.ambience); } catch (e) { /* */ } openPanel(panelNow);
+      return void UI.dialog({ title: 'Đã khôi phục', html: `<p>${ok ? 'Hồ sơ đã lấy lại và lưu trong trình duyệt này.' : 'Hồ sơ đã lấy lại, nhưng trình duyệt này không cho lưu nên đóng trang là mất.'}</p>`, esc: 'ok', buttons: [{ id: 'ok', label: 'Đã hiểu', kind: 'pri' }] });
+    }
   }
 
   // ---------- thẻ nhắc lần đầu ----------
@@ -732,7 +801,7 @@
   }
   function dropSuggest() { if (S.ownAim) { const a = S.ownAim; S.ownAim = null; Object.assign(S.aim, a); setPower(a.power); refreshCtl(); changed(); } }
   function shootSuggest() { const s = S.drill && S.drill.suggest; if (!s || S.phase !== 'aim' || S.replay) return; S.sample = true; startStroke(Object.assign({}, s), clamp(.06 + s.speed * .03, .07, .34), .05); }
-  function goOn() { if (S.g || S.drill) return; const w = S.world; if (!live(w.getBall(0))) { const p = findSpot(); w.placeBall(0, p.x, p.z); } S.saveBalls = packBalls(w); S.pack = pack(); keepFree(); beginAim(); }
+  function goOn() { if (S.g || S.drill || !['aim', 'result'].includes(S.phase)) return; if (S.replay) stopReplay(); const w = S.world; if (!live(w.getBall(0))) { const p = findSpot(); w.placeBall(0, p.x, p.z); } S.saveBalls = packBalls(w); S.pack = pack(); keepFree(); beginAim(); }
 
   // ---------- cơ sau khi chạm bi ----------
   // Đầu cơ lao theo một đoạn ngắn rồi dừng, cú nhẹ thì ngắn và chậm. Luôn cách bi cái ít nhất 3 mm: bi chạy chậm thì cơ chậm theo, bi lùi về (trô, dội băng, nảy lên) thì cơ rút ra.
@@ -759,7 +828,7 @@
   // Chạy trước cả cú trên bản sao, ghi từng 1/60 giây, rồi phát lại: tua, đổi tốc độ, kéo thanh thời gian đều được.
   const LEAD = .3;
   function startReplay() {
-    if (!S.last || S.replay || !['aim', 'result'].includes(S.phase)) return;
+    if (!S.last || S.replay || !['aim', 'result'].includes(S.phase)) return; letGo();
     const w = S.last.world.clone(), P0 = w.getBall(0).pos, at = { x: P0.x, y: P0.y, z: P0.z }, F = [], ev = [], n = w.balls.length; let still = 0;
     const grab = () => { const f = new Float32Array(n * 8); w.balls.forEach((b, i) => { f.set([b.pos.x, b.pos.y, b.pos.z, b.q.x, b.q.y, b.q.z, b.q.w, b.state === 'pocketed' ? 1 : b.state === 'off' ? 2 : b.state === 'fall' ? 3 : 0], i * 8); }); F.push(f); };
     grab(); w.drainEvents(); const v = (w.strike(S.last.shot) || {}).ballSpeed || 0, pw = powerOf(S.last.shot.speed, cueOf(S.last.cueId || S.cueId)); do { for (const e of w.drainEvents()) ev.push([F.length - 1, e]); w.step(1 / 60); grab(); if (w.isMoving() && !onlySpin(w)) still = F.length - 1; } while (w.isMoving() && F.length < 2700); for (const e of w.drainEvents()) ev.push([F.length - 1, e]);
@@ -843,6 +912,10 @@
   const each = (e, f) => { const L = e.getCoalescedEvents ? e.getCoalescedEvents() : []; (L.length ? L : [e]).forEach(f); };
   function realEnd() { if (S.real) { S.real.on = false; if (S.phase !== 'aim') S.real = null; } }
 
+  // Buông mọi thứ đang kéo dở (thanh lực, xoay cơ, chụm hai ngón, đẩy cơ thật): gọi khi tạm dừng, khoá tab, xoay màn, mất focus.
+  function letGo() {
+    UI.powerCancel(); if (S.drag != null) setDrag(null); const d = drag; drag = null; ptr.clear(); down.clear(); S.space = false; realEnd(); if (d && d.edit != null && S.phase === 'edit') editKeep();
+  }
   function bindInput() {
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     canvas.addEventListener('pointerdown', e => {
@@ -860,7 +933,7 @@
     const nearCue = pk => pk.ball === 0 || pk.point && Math.hypot(pk.point.x - S.hand.x, pk.point.z - S.hand.z) < .08;
     canvas.addEventListener('pointermove', e => {
       if (S.screen !== 'game' || !drag) return;
-      if (drag.real) { each(e, q => { if (drag.y != null) realMove(q.clientY - drag.y, q.timeStamp); drag.y = q.clientY; }); return; }
+      if (drag.real) { if (e.pointerId === drag.id) each(e, q => { if (drag.y != null) realMove(q.clientY - drag.y, q.timeStamp); drag.y = q.clientY; }); return; }
       const P = ptr.get(e.pointerId); if (P) { P.x = e.clientX; P.y = e.clientY; }
       if (drag.pinch) { if (ptr.size < 2) return; const [p, q] = [...ptr.values()], d = Math.hypot(p.x - q.x, p.y - q.y), cx = (p.x + q.x) / 2, cy = (p.y + q.y) / 2; scene.camera.zoom((d - drag.pinch) / 28); scene.camera.orbit(S.view === 'free' ? cx - drag.cx : 0, cy - drag.cy); drag.pinch = d; drag.cx = cx; drag.cy = cy; return; }
       if (e.pointerId !== drag.id) return;
@@ -877,19 +950,20 @@
       drag.x = e.clientX; drag.y = e.clientY; drag.t = e.timeStamp;
     });
     const up = e => {
-      if (drag && drag.real) { realEnd(); drag = null; return; }
-      ptr.delete(e.pointerId); if (!drag) return; const d = drag; if (d.pinch) { if (!ptr.size) drag = null; return; } drag = null;
+      ptr.delete(e.pointerId); if (drag && drag.real) { if (e.pointerId === drag.id) { realEnd(); drag = null; } return; }
+      if (!drag) return; const d = drag; if (d.pinch) { if (!ptr.size) drag = null; return; } drag = null;
       if (S.phase === 'edit' && d.edit != null) editKeep();
       if (!d.moved && e.type === 'pointerup' && d.hand && d.touch) { const q = scene.pick(e.clientX, e.clientY).point; if (q) moveHand(q); }
       if (!d.moved && e.type === 'pointerup' && S.phase === 'aim' && !S.replay && e.timeStamp - d.t < 280) tap(e.clientX, e.clientY);
     };
     canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
-    canvas.addEventListener('wheel', e => { if (S.screen === 'game') { e.preventDefault(); if (e.shiftKey) { if (S.phase === 'aim') setPower(S.aim.power + clamp((e.deltaY || e.deltaX) / 100, -2, 2) * .02); return; } scene.camera.zoom(clamp(-e.deltaY / 100, -3, 3)); } }, { passive: false });
+    canvas.addEventListener('wheel', e => { if (S.screen === 'game') { e.preventDefault(); if (e.shiftKey) { if (S.phase === 'aim' && !S.replay) setPower(S.aim.power + clamp((e.deltaY || e.deltaX) / 100, -2, 2) * .02); return; } scene.camera.zoom(clamp(-e.deltaY / 100, -3, 3)); } }, { passive: false });
     window.addEventListener('pointermove', e => { if (S.space && S.real && !(drag && drag.real)) each(e, q => { if (S.lastY != null) realMove(q.clientY - S.lastY, q.timeStamp); S.lastY = q.clientY; }); S.lastY = e.clientY; });
     window.addEventListener('keydown', e => {
       if (S.screen !== 'game') { if (e.key === 'Escape' && panelNow && !UI.dialogOpen()) closePanel(); return; }
       if (UI.dialogOpen() || /^(INPUT|TEXTAREA)$/.test(e.target.tagName) && e.target.type === 'text' || e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase(), btn = e.target.tagName === 'BUTTON';
+      if (S.replay) { if (k === 'escape') { e.preventDefault(); stopReplay(); } else if (!e.repeat && /^[1-4]$/.test(k)) act('viewSet', UI.VIEWS[+k - 1][0]); else if (!e.repeat && k === 'v') act('view'); return; } // đang xem lại: các phím khác không được đổi ngầm cú đang ngắm
       if (k === ' ') { if (btn && e.target.closest('dialog')) return; e.preventDefault(); if (btn) e.target.blur(); if (!e.repeat) { S.space = true; initAudio(); realStart(); } return; }
       if (btn && k === 'enter') return;
       if (/^arrow/.test(k)) { if (e.target.id === 'elev') return; e.preventDefault(); }
@@ -899,15 +973,16 @@
       if (e.repeat) return;
       if (k === 'enter') { if (S.phase === 'hand') handOk(); else if (S.phase === 'edit') act('editOk'); else if (S.phase === 'result') act(S.drill || S.lesson ? 'retry' : 'goOn'); else if (S.phase === 'aim') shoot(S.aim.power); }
       else if (/^[1-4]$/.test(k)) act('viewSet', UI.VIEWS[+k - 1][0]); else if (k === 'v') act('view'); else if (k === 'h') act('assist'); else if (k === 'r') act('retry'); else if (k === 't') peek(true); else if (k === 'z') act('undoAim'); else if (k === 'c') act('chalk'); else if (k === 'x') act('spinCenter'); else if (k === 'f') act('ff');
-      else if (k === 'escape') { e.preventDefault(); if (S.replay) stopReplay(); else act('pause'); }
+      else if (k === 'escape') { e.preventDefault(); act('pause'); }
     });
     window.addEventListener('keyup', e => { const k = e.key.toLowerCase(); down.delete(k); if (k === 't' && S.peek && S.peek.id === 'key') peek(false); if (k === ' ') { S.space = false; realEnd(); } });
-    window.addEventListener('blur', () => { peek(false); down.clear(); S.space = false; realEnd(); });
+    window.addEventListener('blur', () => { peek(false); letGo(); }); window.addEventListener('orientationchange', letGo); { const m = matchMedia('(orientation: portrait)'); if (m.addEventListener) m.addEventListener('change', letGo); }
+    const wake = () => { if (audioOn && !document.hidden) initAudio(); }; for (const n of ['pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(n, wake, { capture: true, passive: true }); document.addEventListener('visibilitychange', wake); window.addEventListener('pageshow', wake);
     const pb = e => e.target.closest && e.target.closest('#peek');
     $('stage').addEventListener('pointerdown', e => { if (!pb(e) || e.button) return; e.preventDefault(); initAudio(); peek(true, e.pointerId); });
     $('stage').addEventListener('contextmenu', e => { if (pb(e)) e.preventDefault(); }); // giữ lâu trên điện thoại
     for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, e => { if (S.peek && S.peek.id === e.pointerId) peek(false); }); // ngón khác chạm bàn không được tắt
-    document.addEventListener('visibilitychange', () => { if (document.hidden) { peek(false); if (planT) savePlan(); } }); window.addEventListener('pagehide', () => { if (planT) savePlan(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { peek(false); letGo(); if (planT) savePlan(); } }); window.addEventListener('pagehide', () => { if (planT) savePlan(); });
     const rs = new ResizeObserver(() => { insets(); scene.resize(); changed(); }); rs.observe($('stage'));
   }
   function keepDir() { const u = S.undo = { dir: S.aim.dir }; setTimeout(() => { if (S.undo === u) { S.undo = null; corner(); } }, 8000); }
@@ -923,12 +998,15 @@
     if (pk.pocket == null && pk.ball == null && pk.point && S.view === 'top' && !held) { keepDir(); const c = S.world.getBall(0).pos; S.aim.dir = Math.atan2(pk.point.z - c.z, pk.point.x - c.x); changed(); }
   }
   let audioOn = false;
-  function initAudio() { if (audioOn) return; audioOn = true; try { B.Audio.ambience(!!+profile.settings.ambience); B.Audio.init(); B.Audio.setVolume(profile.settings.volume); } catch (e) { /* */ } }
+  // iOS dừng tiếng khi có cuộc gọi hay chuyển app (trạng thái 'interrupted'): mỗi lần chạm đều đánh thức lại.
+  function initAudio() { if (audioOn) { try { B.Audio.init(); } catch (e) { /* */ } return; } audioOn = true; try { B.Audio.ambience(!!+profile.settings.ambience); B.Audio.init(); B.Audio.setVolume(profile.settings.volume); } catch (e) { /* */ } }
   function sound(n) { try { B.Audio.ui(n); } catch (e) { /* */ } }
 
   // ---------- hành động từ giao diện ----------
+  // Lúc xem lại không việc nào dưới đây được chạy. goOn và retry thì tự thoát xem lại trước.
+  const NO_REPLAY = new Set(['spinCenter', 'chalk', 'assist', 'nextCue', 'ff', 'push', 'hand', 'handOk', 'edit', 'editOk', 'toggleBall', 'freeRack', 'freeClear', 'clearTrail', 'suggest', 'coach', 'relayout', 'shoot', 'shootSuggest', 'undoAim', 'callBall', 'callPocket', 'callSafe', 'decide']);
   async function act(a, arg) {
-    initAudio(); if (sync()) return;
+    initAudio(); if (sync() || S.replay && NO_REPLAY.has(a)) return;
     switch (a) {
       case 'panel': if (arg === 'theory') T.cur = null; return openPanel(arg); case 'closePanel': return closePanel();
       case 'lesson': case 'coachWhy': return openLesson(arg); case 'thPlay': return T.toggle(); case 'thTry': return T.cur && tryLesson(T.cur);
@@ -940,6 +1018,7 @@
       case 'quitTour': { const r = await UI.dialog({ title: 'Bỏ giải này?', html: '<p>Phí tham dự không được hoàn lại và nhánh đấu sẽ bị xoá.</p>', esc: 'no', buttons: [{ id: 'no', label: 'Ở lại', kind: 'pri' }, { id: 'yes', label: 'Bỏ giải', kind: 'bad' }] }); if (r === 'yes') { B.Career.abandonTournament(profile); dropSave('tour'); saveProfile(); openPanel('tour'); } return; }
       case 'free': return startFree(); case 'drill': return startDrill(arg);
       case 'buy': case 'equip': { const [k, id] = arg.split(/:(.*)/); let r; const kind = SHOPKIND(k); r = B.Career[a](profile, kind, id); if (a === 'buy' && r && r.ok !== false) B.Career.equip(profile, kind, id); if (kind === 'cue') S.pickCue = null; sound(r && r.ok === false ? 'foul' : 'coin'); saveProfile(); openPanel('shop'); scene.setTheme(theme()); return; }
+      case 'backup': case 'bkCopy': case 'bkFile': case 'restore': case 'bkCheck': case 'bkApply': return backupAct(a);
       case 'resetProfile': { const r = await UI.dialog({ title: 'Xoá hồ sơ?', html: '<p>Xu, cấp, cơ, sao luyện tập và giải đang đánh sẽ mất hết, không lấy lại được.</p>', esc: 'no', buttons: [{ id: 'no', label: 'Giữ lại', kind: 'pri' }, { id: 'yes', label: 'Xoá hết', kind: 'bad' }] }); if (r === 'yes') { S.saves = { quick: null, tour: null }; saveMatches(); S.free = S.pickCue = null; put(FREE, null); setProfile(B.Career.fresh()); saveProfile(); openPanel('settings'); } return; }
       case 'spin': return S.phase === 'aim' && !S.replay && UI.spinPop(null, S.aim.a, S.aim.b, S.aim.elev);
       case 'spinCenter': return S.phase === 'aim' && setSpin(0, 0);
@@ -979,7 +1058,7 @@
     const o = g.rerackStalemate(S.world); if (!o) return; S.token++; S.last = S.mine = S.before = null; S.stats.run = [0, 0]; scene.setHand({ visible: false }); scene.clearTrail(); scene.markPocket(null); UI.alt(''); S.aim.dir = 0; nextTurn(); UI.status(o.message, '', 6000);
   }
   async function pause() {
-    if (S.paused || S.screen !== 'game') return; peek(false); S.paused = true; try { B.Audio.roll(0); } catch (e) { /* */ } const tk = S.token;
+    if (S.paused || S.screen !== 'game') return; peek(false); letGo(); S.paused = true; try { B.Audio.roll(0); } catch (e) { /* */ } const tk = S.token;
     const note = slot() && UI.noSave ? 'Trình duyệt này không lưu được trận. Rời bàn rồi vẫn đánh tiếp được, miễn là chưa đóng trang.' : S.mode === 'tour' ? 'Rời bàn giữa trận: trận được lưu ở cú gần nhất, vào Giải đấu để đánh tiếp.' : S.mode === 'quick' ? 'Rời bàn giữa trận: trận được lưu, bấm Chơi tiếp ở menu để quay lại.' : UI.noSave ? 'Trình duyệt này không lưu được: sao đạt được sẽ mất khi đóng trang.' : 'Sao đã đạt luôn được giữ lại.';
     const re = canRerack(), r = await UI.dialog({ title: 'Tạm dừng', html: `<p class="mute">${note}${re ? ' Ván đang bế tắc: hai bên có thể đồng ý xếp lại bi.' : ''}</p>` + UI.pauseHtml({ assist: S.assist, volume: profile.settings.volume }), esc: 'go', buttons: [{ id: 'go', label: 'Đánh tiếp', kind: 'pri' }, ...(re ? [{ id: 'rerack', label: 'Xếp lại ván' }] : []), { id: 'exit', label: S.lesson ? 'Về bài học' : S.mode === 'drill' || S.mode === 'free' ? 'Về danh sách bài' : 'Rời bàn' }] });
     S.paused = false; if (tk !== S.token) return; if (r === 'rerack') return askRerack();
@@ -990,7 +1069,7 @@
     const s = profile.settings;
     if (k === 'rpT') return seekReplay(v / 1000); if (k === 'rpRate') { if (S.replay) S.replay.rate = +v; return; }
     if (k.startsWith('t.')) return T.set(k.slice(2), v);
-    if (k === 'elev') return S.phase === 'aim' && setElev(v * DEG);
+    if (k === 'elev') return S.phase === 'aim' && !S.replay && setElev(v * DEG);
     if (k === 'assistNow') { S.assist = v; if (S.cfg) S.cfg.assist = v; UI.setView(S.view, v); return changed(); }
     if (k === 'shopTab') { shopTab = v; return openPanel('shop'); }
     if (k === 'name') { profile.name = v.trim() || 'Bạn'; saveProfile(); return drawMenu(); }
@@ -1011,9 +1090,8 @@
     data = data || {}; canvas = $('cv');
     for (const k of KEYS()) known[k] = read(k);
     if (data.profile && data.sig != null && known[B.Career.KEY] && sig(known[B.Career.KEY]) !== data.sig) data = { panel: data.panel }; // tab khác đã lưu bản mới hơn ảnh chụp này
-    { const sv = parse(known[KEY]); if (sv && typeof sv === 'object') S.saves = Object.assign({ quick: null, tour: null }, sv); } S.free = parse(known[FREE]); if (data.free) S.free = data.free;
-    let p; try { p = B.Career.load(); } catch (e) { /* */ } p = data.profile || p || B.Career.fresh(); if (data.saves) S.saves = data.saves; setProfile(p);
-    if (S.saves.tour && !profile.tour) S.saves.tour = null;
+    S.free = parse(known[FREE]); if (data.free) S.free = data.free;
+    let p; try { p = B.Career.load(); } catch (e) { /* */ } p = data.profile || p || B.Career.fresh(); setProfile(p); S.saves = goodSaves(data.saves || parse(known[KEY]));
     if (known[B.Career.KEY] && !data.profile) UI.noSave = !(put('bida3d_probe', '1') && put('bida3d_probe', null)); else saveProfile(); // chỉ mở trang thì không ghi gì, khỏi làm phiền tab đang đánh
     let gl = false; try { const t = document.createElement('canvas'), x = t.getContext('webgl2') || t.getContext('webgl'); gl = !!x; const l = x && x.getExtension('WEBGL_lose_context'); if (l) l.loseContext(); } catch (e) { /* */ }
     if (!gl) return UI.fatal('Trình duyệt chưa bật WebGL', 'Bida 3D cần WebGL để vẽ bàn. Hãy bật tăng tốc phần cứng trong cài đặt trình duyệt, hoặc mở trang bằng Chrome, Edge, Firefox hay Safari bản mới.');
@@ -1022,7 +1100,7 @@
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); UI.status('Mất kết nối với card đồ hoạ. Hãy tải lại trang' + (UI.noSave ? '.' : ', ván đang chơi đã được lưu.'), 'foul'); });
     canvas.addEventListener('webglcontextrestored', () => { changed(); UI.status('Đã nối lại với card đồ hoạ.', 'good', 4000); });
     UI.init({ act, pick, sound, spin: setSpin, fine: d => { S.fineT = performance.now(); turnAim(d * .00012); }, statusDone: () => { if (S.phase && S.phase.startsWith('ai-') && S.waitTxt) UI.status(S.waitTxt); },
-      spinNow: () => S.aim, myName: () => human(), power: (k, v) => { if (k === 'start') { initAudio(); return S.phase === 'aim' && !S.paused && !S.replay; } if (S.phase !== 'aim') return; if (k === 'plan') setPower(v); else if (k === 'step') setPower((Math.round(S.aim.power * 100) + v) / 100); else if (k === 'move') setDrag(v); else if (k === 'cancel') setDrag(null); else if (v > .03) { setPower(v); shoot(v); } else setDrag(null); } });
+      spinNow: () => S.aim, myName: () => human(), power: (k, v) => { if (k === 'start') { initAudio(); return S.phase === 'aim' && !S.paused && !S.replay; } if (S.phase !== 'aim' || S.paused || S.replay) return; if (k === 'plan') setPower(v); else if (k === 'step') setPower((Math.round(S.aim.power * 100) + v) / 100); else if (k === 'move') setDrag(v); else if (k === 'cancel') setDrag(null); else if (v > .03) { setPower(v); shoot(v); } else setDrag(null); } });
     if (data.lesson) { const q = data.lesson; T.cur = T.get(q.cur) ? q.cur : null; T.from = q.from && S.saves[q.from] ? q.from : null; for (const l of T.LESSONS) if (q.vals && q.vals[l.id]) T.vals[l.id] = T.fit(l, q.vals[l.id]); }
     window.addEventListener('storage', e => { if (e.key === null || KEYS().includes(e.key)) sync(); }); window.addEventListener('pageshow', () => sync()); document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
     bindInput(); toMenu(data.live ? null : data.panel);
@@ -1030,6 +1108,6 @@
     requestAnimationFrame(frame);
     try { window.claude && window.claude.hot && window.claude.hot.snapshot && window.claude.hot.snapshot(snapshot); } catch (e) { /* */ }
   }
-  window.__bida = { S, act, shoot, setPower, speedOf, powerOf, nextTurn, namePockets, analyse: analyseFull, pairs, peek, encodeTable, decodeTable, realStart, realMove, makeShot: p => makeShot(speedOf(p), 1), tapBall: id => { const b = S.world.getBall(id).pos, v = scene.project(b.x, b.y, b.z), c = canvas.getBoundingClientRect(); tap(v.x + c.left, v.y + c.top); }, setSpin, setElev, snapshot, sync, get scene() { return scene; }, get world() { return S.world; }, get g() { return S.g; }, get profile() { return profile; }, get fps() { return fps; }, live, changed, saveProfile };
+  window.__bida = { S, act, shoot, setPower, speedOf, powerOf, nextTurn, namePockets, analyse: analyseFull, pairs, peek, encodeTable, decodeTable, encodeProfile, decodeProfile, sig, letGo, hud: () => hud(), realStart, realMove, makeShot: p => makeShot(speedOf(p), 1), tapBall: id => { const b = S.world.getBall(id).pos, v = scene.project(b.x, b.y, b.z), c = canvas.getBoundingClientRect(); tap(v.x + c.left, v.y + c.top); }, setSpin, setElev, snapshot, sync, get scene() { return scene; }, get world() { return S.world; }, get g() { return S.g; }, get profile() { return profile; }, get fps() { return fps; }, live, changed, saveProfile };
   if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start); else start(window.claude && window.claude.hot && window.claude.hot.data || {});
 })(globalThis.Bida = globalThis.Bida || {});
